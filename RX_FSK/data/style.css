@@ -497,6 +497,7 @@ html.livemap-page .lastrx-popover .last-rx-main {
 	gap: 4px;
 }
 html.livemap-page .lastrx-popover .last-rx-id { font-weight: 600; }
+html.livemap-page .lastrx-popover .last-rx-newest { color: #e67e22; }
 html.livemap-page .lastrx-popover .last-rx-time {
 	font-size: 10px;
 	line-height: 1.2;

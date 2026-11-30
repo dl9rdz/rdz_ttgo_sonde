@@ -283,8 +283,13 @@ domReady(function () {
   var lowVsSince = null;
   var predictorIntervalSec = 30;
   var predictor = false;
+  /* Pins from last_rx.csv, plus stale (res != 0) fixes from live.json. */
   var lastRxEntries = [];
+  var lastRxFileLoaded = false; /* lt_*.csv tracks only exist when last_rx.csv does */
   var lastRxShown = {}; /* ser -> true/false, default true */
+  var LASTRX_PIN_STYLE = { radius: 7, color: '#888', fillColor: '#bbb', fillOpacity: 0.85, weight: 2 };
+  var LASTRX_NEWEST_STYLE = { radius: 9, color: '#b03a00', fillColor: '#f39c12', fillOpacity: 0.95, weight: 3 };
+  var lastRxNewestSer = null; /* ser of the highlighted most recent pin, or null */
   var lastRxMarkers = {};
   var lastRxTracks = {};
   /* lt_<ser>.csv is fetched at most once per ser (whatever the result); cleared on untick. */
@@ -994,6 +999,8 @@ domReady(function () {
       if (!predictor) armPredictTimer(0);
     } else {
       if (data.id) last_id = data.id;
+      /* Stale fix: show as last-RX pin, not as live marker (no re-centering, no prediction). */
+      addStaleLivePin(data);
       if (last_data) {
         /* Keep last good fix for follow/prediction; refresh type/freq/launchsite. */
         last_data.freq = data.freq;
@@ -1240,6 +1247,29 @@ domReady(function () {
       });
   };
 
+  /* Ascent stages gaining less than this are the descent trick in get_predict() (+7 m). */
+  var BURST_MIN_GAIN = 20;
+
+  /* Highest received point (light track + live trail), if it looks like a real
+   * burst: not the first point we have, and well above the current altitude.
+   * Returns { latitude, longitude, altitude } for poptxt('highest'), or null. */
+  function realBurstPoint(data) {
+    var pts = [];
+    var track = lastRxTracks[liveSerOf(data)];
+    if (track && track._rdzPts) {
+      track._rdzPts.forEach(function(p) { pts.push([p.lat, p.lon, p.alt]); });
+    }
+    (dots[data.id] || []).forEach(function(p) { pts.push(p); });
+    var best = -1, first = -1;
+    for (var i = 0; i < pts.length; i++) {
+      if (typeof pts[i][2] !== 'number' || !isFinite(pts[i][2])) continue; /* bridge points have no alt */
+      if (first < 0) first = i;
+      if (best < 0 || pts[i][2] > pts[best][2]) best = i;
+    }
+    if (best <= first || pts[best][2] < data.alt + 100) return null;
+    return { latitude: pts[best][0], longitude: pts[best][1], altitude: pts[best][2] };
+  }
+
   draw_predict = function(prediction, data, fromCache) {
     if (!data || !data.id || isTempFreqKey(data.id)) return;
     var ascending = prediction.prediction[0].trajectory;
@@ -1263,20 +1293,34 @@ domReady(function () {
 
     dots_predict[data.id] = [];
 
-    /* A stored Tawhiri result includes every stage. Replay it whole; the
-       sonde's later vertical speed must not drop the ascent. */
-    if (fromCache || data.climb > 0) {
+    /* For a descending sonde, get_predict() asks for a burst just 7 m above the
+       current altitude (Tawhiri has no descent-only profile). Such an ascent stage
+       is fake: skip it and mark the real burst from the received track instead.
+       Decided from the prediction itself, so cached results behave the same. */
+    var ascentGain = highest.altitude - ascending[0].altitude;
+    var burstPoint = null, burstPopup = null;
+    if (ascentGain > BURST_MIN_GAIN) {
       ascending.forEach(function(p) { dots_predict[data.id].push([p.latitude, sanitize_lon(p.longitude)]); });
-
-      if (!marker_burst[data.id]) {
-        marker_burst[data.id] = L.marker(highest_location, { icon: icon_burst }).addTo(map)
-          .bindPopup(poptxt('burst', highest), { closeOnClick: false, autoPan: false });
-      } else {
-        marker_burst[data.id].slideTo(highest_location, {
-          duration: 500,
-          keepAtCenter: (follow == 'burst')
-        }).setPopupContent(poptxt('burst', highest));
+      burstPoint = highest_location;
+      burstPopup = poptxt('burst', highest);
+    } else {
+      var real = realBurstPoint(data);
+      if (real) {
+        burstPoint = [real.latitude, sanitize_lon(real.longitude)];
+        burstPopup = poptxt('highest', real);
       }
+    }
+
+    if (!burstPoint) {
+      if (marker_burst[data.id]) { map.removeLayer(marker_burst[data.id]); delete marker_burst[data.id]; }
+    } else if (!marker_burst[data.id]) {
+      marker_burst[data.id] = L.marker(burstPoint, { icon: icon_burst }).addTo(map)
+        .bindPopup(burstPopup, { closeOnClick: false, autoPan: false });
+    } else {
+      marker_burst[data.id].slideTo(burstPoint, {
+        duration: 500,
+        keepAtCenter: (follow == 'burst')
+      }).setPopupContent(burstPopup);
     }
 
     descending.forEach(function(p) { dots_predict[data.id].push([p.latitude, sanitize_lon(p.longitude)]); });
@@ -1631,6 +1675,36 @@ domReady(function () {
     }, true);
   }
 
+  /* Add a pin for a stale live.json fix, or move the existing pin if this fix is newer. */
+  function addStaleLivePin(data) {
+    if (!data.id || isTempFreqKey(data.id)) return;
+    var ser = liveSerOf(data);
+    var lat = parseFloat(data.lat), lon = parseFloat(data.lon);
+    if (!ser || liveOwnsSer(ser) || !lat || !lon) return;
+    var time = parseInt(data.time, 10) || 0;
+    var old = null;
+    lastRxEntries.forEach(function(e) { if (e.ser === ser) old = e; });
+    if (old && old.time >= time) return;
+    var e = old || { ser: ser };
+    e.type = data.type || ''; e.lat = lat; e.lon = lon; e.time = time;
+    e.alt = parseFloat(data.alt) || 0; e.freq = parseFloat(data.freq) || 0;
+    e.vs = parseFloat(data.climb) || 0; e.hs = parseFloat(data.speed) || 0; e.dir = parseFloat(data.dir) || 0;
+    if (!old) lastRxEntries.push(e);
+    if (lastRxShown[ser] === undefined) lastRxShown[ser] = true;
+    renderLastRxList();
+    syncLastRxMarkers();
+  }
+
+  /* Newest pin by sonde time; none once something was received live on this page. */
+  function newestLastRxSer() {
+    if (last_data) return null;
+    var best = null;
+    lastRxEntries.forEach(function(e) {
+      if (e.time > 0 && (!best || e.time > best.time)) best = e;
+    });
+    return best ? best.ser : null;
+  }
+
   function lastRxTipData(e) {
     return {
       id: e.ser,
@@ -1651,13 +1725,16 @@ domReady(function () {
       return;
     }
     var html = '';
-    lastRxEntries.forEach(function(e) {
+    /* Newest first; rows without a time last. File/slot order is not meaningful. */
+    var sorted = lastRxEntries.slice().sort(function(a, b) { return (b.time || 0) - (a.time || 0); });
+    sorted.forEach(function(e) {
       var on = lastRxShown[e.ser] !== false;
       var when = formatLastRxListTime(e.time);
       html += '<label class="basemap-option last-rx-item">' +
         '<input type="checkbox" data-ser="' + e.ser + '"' + (on ? ' checked' : '') + '/>' +
         '<span class="last-rx-body">' +
           '<span class="last-rx-main"><span class="last-rx-id">' + e.ser + '</span> ' +
+          (e.ser === lastRxNewestSer ? '<span class="last-rx-newest" title="most recently received">★</span> ' : '') +
           '<span class="basemap-key-hint">' + (e.type || '') + ' ' + Math.round(e.alt) + 'm</span></span>' +
           (when ? '<span class="last-rx-time">' + when + '</span>' : '') +
         '</span></label>';
@@ -1708,10 +1785,15 @@ domReady(function () {
   function syncLastRxMarkers() {
     var keepCircle = {};
     var keepTrack = {};
+    var newestSer = newestLastRxSer();
+    if (newestSer !== lastRxNewestSer) {
+      lastRxNewestSer = newestSer;
+      renderLastRxList();
+    }
     lastRxEntries.forEach(function(e) {
       if (lastRxShown[e.ser] === false) return;
       keepTrack[e.ser] = true;
-      if (!lastRxTracks[e.ser]) loadLightTrack(e.ser);
+      if (!lastRxTracks[e.ser] && lastRxFileLoaded) loadLightTrack(e.ser);
 
       var owned = liveOwnsSer(e.ser);
       if (owned) {
@@ -1723,15 +1805,15 @@ domReady(function () {
       var loc = [e.lat, e.lon];
       var tip = lastRxTipData(e);
       var ts = formatSondeTime(e.time);
+      var isNewest = (e.ser === newestSer);
+      var pinStyle = isNewest ? LASTRX_NEWEST_STYLE : LASTRX_PIN_STYLE;
       var popupHtml =
-        '<b>' + e.ser + '</b> (last RX)<br/>' + (e.type || '') +
+        '<b>' + e.ser + '</b> (last RX' + (isNewest ? ', most recent' : '') + ')<br/>' + (e.type || '') +
         '<br/>' + e.lat.toFixed(5) + ', ' + e.lon.toFixed(5) +
         '<br/>' + Math.round(e.alt) + 'm' +
         (ts ? '<br/>' + ts : '');
       if (!lastRxMarkers[e.ser]) {
-        lastRxMarkers[e.ser] = L.circleMarker(loc, {
-          radius: 7, color: '#888', fillColor: '#bbb', fillOpacity: 0.85, weight: 2
-        }).addTo(map)
+        lastRxMarkers[e.ser] = L.circleMarker(loc, L.extend({}, pinStyle)).addTo(map)
           .bindPopup(popupHtml)
           .bindTooltip(tiphtml(tip), {
             permanent: true,
@@ -1747,6 +1829,11 @@ domReady(function () {
         lastRxMarkers[e.ser].setPopupContent(popupHtml);
         lastRxMarkers[e.ser].setTooltipContent(tiphtml(tip));
       }
+      if (lastRxMarkers[e.ser]._rdzNewest !== isNewest) {
+        lastRxMarkers[e.ser].setStyle(L.extend({}, pinStyle));
+        lastRxMarkers[e.ser]._rdzNewest = isNewest;
+      }
+      if (isNewest) lastRxMarkers[e.ser].bringToFront();
     });
     Object.keys(lastRxMarkers).forEach(function(ser) {
       if (!keepCircle[ser]) removeLastRxCircle(ser);
@@ -1801,6 +1888,7 @@ function loadLastRx() {
         return response.text();
       })
       .then(function (txt) {
+        lastRxFileLoaded = true;
         lastRxEntries = [];
         parseCsvLines(txt).forEach(function(p) {
           if (p.length < 7) return;
@@ -1820,7 +1908,7 @@ function loadLastRx() {
         syncLastRxMarkers();
       })
       .catch(function () {
-        lastRxEntries = [];
+        /* No last_rx.csv (e.g. hist.mode=0): keep pins already added from live.json. */
         renderLastRxList();
         syncLastRxMarkers();
     });
