@@ -4,6 +4,7 @@
 #include "logger.h"
 
 #include "DisplayTFT.h"
+#include "RdzESP32SPIDMA.h"
 #include "DisplayGfxFonts.h"
 #include "Sonde.h"
 
@@ -37,8 +38,10 @@ void TFTDisplay::begin() {
 				sonde.config.oled_scl, sonde.config.oled_sda, sonde.config.sx1278_miso, VSPI);
 	} else if( sonde.config.sd.clk != -1 && sonde.config.oled_scl == sonde.config.sd.clk) {
 		LOG_D(TAG, "Sharing with SDcard and TFT on HSPI (IDF spi_master)\n");
-		/* Arduino_ESP32SPIDMA uses spi_master so SDSPI can share SPI2 between draws. */
-		bus = new Arduino_ESP32SPIDMA( sonde.config.tft_rs, sonde.config.tft_cs,
+		/* spi_master based bus so SDSPI can share SPI2 between draws. Local copy of
+		 * Arduino_ESP32SPIDMA that adds the TFT with SPI_DEVICE_NO_DUMMY (write-only), so
+		 * TFT speeds above ~26 MHz on GPIO-matrix pins are not rejected by spi_bus_add_device. */
+		bus = new RdzESP32SPIDMA( sonde.config.tft_rs, sonde.config.tft_cs,
 				sonde.config.oled_scl, sonde.config.oled_sda, sonde.config.sd.miso, HSPI, true);
         } else {
 		LOG_D(TAG, "TFT on HSPI\n");
