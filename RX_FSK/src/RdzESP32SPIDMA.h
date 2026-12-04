@@ -1,5 +1,5 @@
 /*
- * Local copy of Arduino_ESP32SPIDMA from moononournation/Arduino_GFX v1.6.5
+ * Local copy of Arduino_ESP32SPIDMA from moononournation/Arduino_GFX v1.7.0
  * (BSD license, see the GFX library license.txt), renamed to RdzESP32SPIDMA.
  *
  * Only change: the device is always added with SPI_DEVICE_NO_DUMMY.

@@ -1,9 +1,9 @@
 /*
- * Local copy of Arduino_ESP32SPIDMA from moononournation/Arduino_GFX v1.6.5
+ * Local copy of Arduino_ESP32SPIDMA from moononournation/Arduino_GFX v1.7.0
  * (BSD license, see the GFX library license.txt), renamed to RdzESP32SPIDMA.
  *
  * Only change: the device is always added with SPI_DEVICE_NO_DUMMY.
- * This bus only writes to the TFT and never reads MISO. Without the flag, a full-duplex
+ * This bus only writes to the TFT and never reads MISO. Without NO_DUMMY, a full-duplex
  * device on GPIO-matrix pins above ~26.67 MHz is rejected by spi_bus_add_device
  * (ESP_ERR_NOT_SUPPORTED, i.e. abort via ESP_ERROR_CHECK). The flag is per device, so the
  * SD card sharing the bus (with MISO) keeps its own full-duplex timing compensation.
@@ -634,7 +634,12 @@ void RdzESP32SPIDMA::writePixels(uint16_t *data, uint32_t len)
     while (len)
     {
       l = (len > ESP32SPIDMA_MAX_PIXELS_AT_ONCE) ? ESP32SPIDMA_MAX_PIXELS_AT_ONCE : len;
-      l2 = (l + 1) >> 1;
+      /* Pair count must be l/2. (l+1)/2 reads one pixel past the row and the odd
+       * fix below then overwrites the last real pixel with a second out-of-range
+       * read. GFX font rows are xAdvance wide (odd for FreeSans digits), so that
+       * pixel shows up as a vertical line in the gap before the next glyph.
+       * writeIndexedPixels below already uses l >> 1. */
+      l2 = l >> 1;
       for (uint32_t i = 0; i < l2; ++i)
       {
         p1 = *data++;
