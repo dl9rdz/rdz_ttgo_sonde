@@ -68,8 +68,6 @@
 #include "src/conn-system.h"
 #include "src/netmgr.h"
 
-extern SemaphoreHandle_t globalLock;
-
 Conn *connectors[] = { &connSystem,
 &connGPS,
 #if FEATURE_APRS

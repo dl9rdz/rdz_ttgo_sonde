@@ -11,11 +11,11 @@
 #include "pmu.h"
 #include "SX1278FSK.h"
 #include "Radio.h"
+#include "SpiLocks.h"
 
 extern int initlevels[40];
 extern PMU *pmu;
 extern void flashLed(int ms);
-extern SemaphoreHandle_t globalLock;
 
 int fingerprintValue[]={ 17, 31, 64, 4, 55, 48, 23, 128+23, 119, 128+119, 95, 79, 91, -1 };
 const char *fingerprintText[]={
@@ -365,7 +365,7 @@ void startupPower() {
 
 void startupRadio() {
 #if 1
-  sx1278.setup(globalLock);
+  sx1278.setup(radioSpiLock);
 
   int i = 0;
   while (++i < 10) {

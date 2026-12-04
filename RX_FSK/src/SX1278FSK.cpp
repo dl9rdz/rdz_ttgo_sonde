@@ -833,6 +833,5 @@ void SX1278FSK::scanEnd()
 	writeRegister(REG_PLL_HOP, 0);
 }
 
-SemaphoreHandle_t globalLock =xSemaphoreCreateMutex();
 SX1278FSK sx1278 = SX1278FSK();
 Radio &radio = sx1278;

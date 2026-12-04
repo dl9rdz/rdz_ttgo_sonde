@@ -23,14 +23,12 @@
 #include "sdmmc_cmd.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
+#include "driver/gpio.h"
 #include "sd_protocol_defs.h"
 
-extern SemaphoreHandle_t globalLock;
-#define SPI_MUTEX_LOCK() \
-        do                     \
-{                      \
-} while (xSemaphoreTake(globalLock, portMAX_DELAY) != pdPASS)
-#define SPI_MUTEX_UNLOCK() xSemaphoreGive(globalLock)
+#include "SpiLocks.h"
+#define SPI_MUTEX_LOCK() SPI_BUS_LOCK(sdSpiLock())
+#define SPI_MUTEX_UNLOCK() SPI_BUS_UNLOCK(sdSpiLock())
 
 static sdmmc_card_t *s_card = nullptr;
 
@@ -99,6 +97,13 @@ static bool mount_sd(bool format_if_empty) {
   if (err != ESP_OK) {
     LOG_E(TAG, "spi_bus_initialize(SPI2) failed: %s\n", esp_err_to_name(err));
     return false;
+  }
+
+  /* SD cards need a pull-up on MISO (DO): with CS high the card releases the line. Use the
+   * internal one where the pin has it (not GPIO34-39 on ESP32, those need an external resistor). */
+  gpio_num_t miso = (gpio_num_t)sonde.config.sd.miso;
+  if (GPIO_IS_VALID_OUTPUT_GPIO(miso)) {
+    gpio_pullup_en(miso);
   }
 
   sdmmc_host_t host = SDSPI_HOST_DEFAULT();

@@ -13,12 +13,9 @@ extern const char *version_id;
 
 extern Sonde sonde;
 
-extern SemaphoreHandle_t globalLock;
-#define SPI_MUTEX_LOCK() \
-	do                     \
-{                      \
-} while (xSemaphoreTake(globalLock, portMAX_DELAY) != pdPASS)
-#define SPI_MUTEX_UNLOCK() xSemaphoreGive(globalLock)
+#include "SpiLocks.h"
+#define SPI_MUTEX_LOCK() SPI_BUS_LOCK(tftSpiLock())
+#define SPI_MUTEX_UNLOCK() SPI_BUS_UNLOCK(tftSpiLock())
 
 #define TFT_LED 0 // 0 if wired to +5V directly
 #define TFT_BRIGHTNESS 100 // Initial brightness of TFT backlight (optional)

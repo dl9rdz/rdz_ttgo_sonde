@@ -42,12 +42,10 @@ extern uint8_t defaultUserLevel;
 extern const char *localUpdates;
 
 #if FEATURE_SDCARD
-extern SemaphoreHandle_t globalLock;
-
-#define SPI_MUTEX_LOCK()                                                       \
-	do {                                                                   \
-	} while (xSemaphoreTake(globalLock, portMAX_DELAY) != pdPASS)
-#define SPI_MUTEX_UNLOCK() xSemaphoreGive(globalLock)
+#include "SpiLocks.h"
+/* Same bus as the SD card (and the TFT, when they share pins). */
+#define SPI_MUTEX_LOCK() SPI_BUS_LOCK(sdSpiLock())
+#define SPI_MUTEX_UNLOCK() SPI_BUS_UNLOCK(sdSpiLock())
 #endif
 
 void httpd_set_template_cb(httpd_template_cb cb)
