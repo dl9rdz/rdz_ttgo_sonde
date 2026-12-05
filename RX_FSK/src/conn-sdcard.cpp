@@ -56,6 +56,11 @@ static int cardKind(const sdmmc_card_t *card) {
   return CARD_KIND_SDSC;
 }
 
+/* Note on sd.speed with a TFT sharing the SPI bus: some displays show artifacts (flicker, white
+ * screen, garbage) if the SD card clock is too high. The panel sees the SD traffic, and above its
+ * serial interface limit it loses bit alignment and later takes our commands as garbage. Seen with
+ * an ST7796S on a TTGO v2.1_1.6 at 20 MHz, fine at 10 MHz. Depends on the display, so no fixed
+ * cap here: lower sd.speed if such artifacts show up. */
 static uint32_t speed_hz(void) {
   return (sonde.config.sd.speed > 0) ? (uint32_t)sonde.config.sd.speed : 4000000u;
 }
@@ -113,6 +118,12 @@ static bool mount_sd(bool format_if_empty) {
   sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
   slot.host_id = SPI2_HOST;
   slot.gpio_cs = (gpio_num_t)sonde.config.sd.cs;
+  /* No wait for MISO high before each command. By default sdspi clocks out 0xFF (all CS high)
+   * before every command until MISO reads nonzero twice, for up to 40 ms, and then sends the
+   * command anyway. On the TTGO v2.1_1.6 with a shared TFT, MISO reads 0 there, so each command
+   * costs 40 ms (directory listing ~40 s instead of <1 s). Busy waits after writes are separate
+   * and stay active. */
+  slot.wait_for_miso = -1;
 
   esp_vfs_fat_sdmmc_mount_config_t mnt = {
       .format_if_mount_failed = format_if_empty,

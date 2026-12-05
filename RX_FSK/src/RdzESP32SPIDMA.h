@@ -2,7 +2,8 @@
  * Local copy of Arduino_ESP32SPIDMA from moononournation/Arduino_GFX v1.7.0
  * (BSD license, see the GFX library license.txt), renamed to RdzESP32SPIDMA.
  *
- * Only change: the device is always added with SPI_DEVICE_NO_DUMMY.
+ * Changes: endWrite() raises CS before releasing the bus (upstream releases first), and the
+ * device is always added with SPI_DEVICE_NO_DUMMY.
  * This bus only writes to the TFT and never reads MISO. Without the flag, a full-duplex
  * device on GPIO-matrix pins above ~26.67 MHz is rejected by spi_bus_add_device
  * (ESP_ERR_NOT_SUPPORTED, i.e. abort via ESP_ERROR_CHECK). The flag is per device, so the
