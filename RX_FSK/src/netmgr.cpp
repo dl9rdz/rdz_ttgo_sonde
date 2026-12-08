@@ -559,7 +559,8 @@ static int find_entry(const char *ssid)
 {
 	if (!ssid)
 		return -1;
-	for (int i = 1; i < s_n; i++) {
+	/* Entry 0 (AP credentials) is also a valid STA target, as before netmgr */
+	for (int i = 0; i < s_n; i++) {
 		if (s_entries[i].ssid && strcmp(s_entries[i].ssid, ssid) == 0)
 			return i;
 	}
