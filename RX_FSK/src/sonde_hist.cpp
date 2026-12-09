@@ -1,4 +1,5 @@
 #include "sonde_hist.h"
+#include "MTS01.h"
 
 #include <LittleFS.h>
 #include <math.h>
@@ -17,7 +18,7 @@ struct HistPt {
 };
 
 struct HistEntry {
-	char ser[12];
+	char ser[16];  /* d->ser, or MTS01_KEY_PREFIX + d->ser for MTS01 */
 	char type[8];
 	double lat, lon;
 	float alt;
@@ -246,7 +247,12 @@ void sondeHistUpdate(SondeInfo *si)
 		return;
 
 	const char *type = d->typestr[0] ? d->typestr : sondeTypeStr[sonde.realType(si)];
-	int i = allocSlot(d->ser);
+	char key[sizeof(store[0].ser)];
+	if (si->type == STYPE_MTS01)
+		snprintf(key, sizeof(key), MTS01_KEY_PREFIX "%s", d->ser);
+	else
+		snprintf(key, sizeof(key), "%s", d->ser);
+	int i = allocSlot(key);
 	HistEntry &e = store[i];
 	strncpy(e.type, type, sizeof(e.type) - 1);
 	e.type[sizeof(e.type) - 1] = 0;
@@ -337,6 +343,7 @@ static bool histTypeMatches(SondeType t, const char *s)
 	case STYPE_M10:
 	case STYPE_M20:  return strncmp(s, "M10", 3) == 0 || strncmp(s, "M20", 3) == 0 || strncmp(s, "Mxx", 3) == 0;
 	case STYPE_MP3H: return strncmp(s, "MP3", 3) == 0;
+	case STYPE_MTS01: return strncmp(s, "MTS", 3) == 0;
 	}
 	return false;
 }
@@ -358,8 +365,13 @@ static void seedDecoder()
 		SondeData *d = &si->d;
 		memset(d->ser, 0, sizeof(d->ser));
 		memset(d->id, 0, sizeof(d->id));
-		strncpy(d->ser, e.ser, sizeof(d->ser) - 1);
-		strncpy(d->id, e.ser, sizeof(d->id) - 1);
+		if (strncmp(e.ser, MTS01_KEY_PREFIX, MTS01_KEY_PREFIX_LEN) == 0) {
+			strncpy(d->ser, e.ser + MTS01_KEY_PREFIX_LEN, sizeof(d->ser) - 1);
+			mts01FormatId(d->ser, d->id);
+		} else {
+			strncpy(d->ser, e.ser, sizeof(d->ser) - 1);
+			strncpy(d->id, e.ser, sizeof(d->id) - 1);
+		}
 		d->validID = true;
 		memset(d->typestr, 0, sizeof(d->typestr));
 		strncpy(d->typestr, e.type, sizeof(d->typestr) - 1);
@@ -396,11 +408,11 @@ void sondeHistLoad()
 		line[n] = 0;
 		if (n < 5 || line[0] == '#' || strncmp(line, "ser,", 4) == 0)
 			continue;
-		char ser[12] = "", type[8] = "";
+		char ser[16] = "", type[8] = "";
 		double lat = 0, lon = 0;
 		float alt = 0, freq = 0, vs = 0, hs = 0, dir = 0;
 		unsigned long t = 0;
-		if (sscanf(line, "%11[^,],%7[^,],%lf,%lf,%f,%f,%lu,%f,%f,%f",
+		if (sscanf(line, "%15[^,],%7[^,],%lf,%lf,%f,%f,%lu,%f,%f,%f",
 			   ser, type, &lat, &lon, &alt, &freq, &t, &vs, &hs, &dir) < 7)
 			continue;
 		HistEntry &e = store[nStore++];

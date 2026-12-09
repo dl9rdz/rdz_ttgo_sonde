@@ -40,6 +40,8 @@ const CFGS = [
   ['m10m20.rxbw', 'M10/M20 RX bandwidth'],
   ['mp3h.agcbw', 'MP3H AGC bandwidth'],
   ['mp3h.rxbw', 'MP3H RX bandwidth'],
+  ['mts01.agcbw', 'MTS01 AGC bandwidth'],
+  ['mts01.rxbw', 'MTS01 RX bandwidth'],
   ['', 'KISS TNC/AXUDP/AXTCP data feed configuration', 'https://github.com/dl9rdz/rdz_ttgo_sonde/wiki/Data-feed-configuration'],
   ['call', 'Call'],
   ['passcode', 'Passcode'],

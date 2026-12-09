@@ -37,6 +37,7 @@ int ShFreqImport::importedCount() {
 
 // Map SondeHub type string to Stype. -1 for not supported types.
 int ShFreqImport::stringToStype(const char *type) {
+    if(strncmp(type, "MTS01", 5)==0) return STYPE_MTS01;
     if(type[2]=='4') return STYPE_RS41;
     if(type[2]=='9') return STYPE_RS92;
     if(type[1]=='1') return STYPE_M10M20;

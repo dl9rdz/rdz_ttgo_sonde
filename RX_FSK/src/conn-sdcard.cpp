@@ -3,6 +3,7 @@
 #if FEATURE_SDCARD
 
 #include "conn-sdcard.h"
+#include "MTS01.h"
 
 #define TAG "conn-sdcard"
 #include "logger.h"
@@ -305,10 +306,12 @@ void ConnSDCard::updateSonde( SondeInfo *si ) {
   if (!sd->validID) {
     snprintf(logName, sizeof(logName), "/sd/noid.csv");
   } else {
+    /* MTS01 serials are plain numbers (like DFM): type-qualified file name */
+    const char *pfx = (si->type == STYPE_MTS01) ? MTS01_KEY_PREFIX : "";
     if (sonde.config.sd.name == 0) {
-      snprintf(logName, sizeof(logName), "/sd/%s.csv", sd->ser);
+      snprintf(logName, sizeof(logName), "/sd/%s%s.csv", pfx, sd->ser);
     } else {
-      snprintf(logName, sizeof(logName), "/sd/%02d%02d/%s.csv", yy, mm, sd->ser);
+      snprintf(logName, sizeof(logName), "/sd/%02d%02d/%s%s.csv", yy, mm, pfx, sd->ser);
     }
   }
 

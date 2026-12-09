@@ -699,8 +699,8 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
     if (*s->d.ser == 0 || s->d.validID == 0 ) return;     // Don't send anything without serial number
     if (((int)s->d.lat == 0) && ((int)s->d.lon == 0)) return;     // Sometimes these values are zeroes. Don't send those to the sondehub
     if ((int)s->d.alt > 50000) return;    // If alt is too high don't send to SondeHub
-                                          // M20 data does not include #sat information
-    if ( realtype != STYPE_M20 && (int)s->d.sats < 4) return;     // If not enough sats don't send to SondeHub
+                                          // M20 and MTS01 data do not include #sat information
+    if ( realtype != STYPE_M20 && realtype != STYPE_MTS01 && (int)s->d.sats < 4) return;     // If not enough sats don't send to SondeHub
 
     if ( abs(now - (time_t)s->d.time) > (3600 * SONDEHUB_TIME_THRESHOLD) ) {
         LOG_E(TAG, "Sonde time %d too far from current UTC time %ld", s->d.time, now);
@@ -746,8 +746,8 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
                 );
     w += strlen(w);
 
-    // Only send sats if not M20
-    if (realtype != STYPE_M20) {
+    // Only send sats if not M20 or MTS01
+    if (realtype != STYPE_M20 && realtype != STYPE_MTS01) {
         sprintf(w, "\"sats\": %d,", (int)s->d.sats);
         w += strlen(w);
     }
