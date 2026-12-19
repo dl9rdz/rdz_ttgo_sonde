@@ -268,7 +268,16 @@ static void url_decode_inplace(char *s)
 	(void)url_decode(s, n, s, n + 1);
 }
 
-#define FORM_KV_MAX 96
+/* In-place form parser table. Config save posts every UI key plus the optional
+ * button touch checkboxes (98 keys + button_pin# / button2_pin# = 100).
+ * handleConfigPost() rewrites /config.txt from only the parsed fields, so a
+ * truncated POST drops the tail.
+ *
+ * TODO: This fixed form-urlencoded table is still a hard field-count limit of
+ * 100. Replace config save with a different mechanism later, for example a JSON
+ * PUT/POST of the whole config, or a direct write of the config file.
+ */
+#define FORM_KV_MAX 100
 struct FormKV {
 	const char *name;
 	const char *value;
@@ -341,6 +350,9 @@ static int formParseUrlencodedMutable(char *body)
 		form_kv[form_n].name = name;
 		form_kv[form_n].value = val;
 		form_n++;
+	}
+	if (*p && form_n >= FORM_KV_MAX) {
+		ESP_LOGW(TAG, "form parser stopped at %d fields; remaining body ignored", FORM_KV_MAX);
 	}
 	return form_n;
 }

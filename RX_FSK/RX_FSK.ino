@@ -1081,6 +1081,9 @@ const char *createConfigJson(void)
 
 const char *handleConfigPost(void) {
   // parameters: a_i, f_1, t_i  (active/frequency/type)
+  // TODO: Config save rebuilds /config.txt from the form-urlencoded field table
+  // (FORM_KV_MAX in httpd.cpp). Replace this later with a JSON PUT/POST of the
+  // whole config, or a direct write of the config file.
   LOG_D(TAG, "Handling config post request");
 #if 1
   File f = LittleFS.open("/config.txt", "w");

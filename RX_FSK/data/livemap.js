@@ -1730,6 +1730,23 @@ domReady(function () {
     return best ? best.ser : null;
   }
 
+  /* One prediction from the newest last_rx row, only while this page has no live fix. */
+  function predictNewestLastRx() {
+    var ser = newestLastRxSer();
+    if (!ser) return;
+    var e = null;
+    lastRxEntries.forEach(function(row) { if (row.ser === ser) e = row; });
+    if (!e) return;
+    get_predict({
+      id: e.ser,
+      lat: e.lat,
+      lon: e.lon,
+      alt: e.alt,
+      climb: e.vs,
+      time: e.time
+    }, false);
+  }
+
   function lastRxTipData(e) {
     return {
       id: e.ser,
@@ -1931,6 +1948,7 @@ function loadLastRx() {
         });
         renderLastRxList();
         syncLastRxMarkers();
+        predictNewestLastRx();
       })
       .catch(function () {
         /* No last_rx.csv (e.g. hist.mode=0): keep pins already added from live.json. */
