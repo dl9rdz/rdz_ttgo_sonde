@@ -103,9 +103,12 @@ domReady(function () {
   var currentBasemapId = null;
   var currentBasemapLayer = null;
 
+  var predictionBaseUrl = 'https://api.v2.sondehub.org/tawhiri';
+
   function builtinBasemapsConfig() {
     return {
       default: 'osm',
+      predictionUrl: 'https://api.v2.sondehub.org/tawhiri',
       basemaps: [
         {
           id: 'osm',
@@ -235,6 +238,11 @@ domReady(function () {
   }
 
   function applyBasemapConfig(cfg) {
+    /* Map-related prediction endpoint (basemaps.json/usermaps.json). A bad
+       value must not break the basemaps, so validate it separately here. */
+    if (cfg.predictionUrl && /^https?:\/\/\S+$/.test(cfg.predictionUrl)) {
+      predictionBaseUrl = cfg.predictionUrl;
+    }
     basemapChoices = cfg.basemaps.map(function(e) {
       return { id: e.id, label: e.label || e.id, entry: e, layer: null };
     });
@@ -1224,16 +1232,33 @@ domReady(function () {
 
     var m = new Date((data.time || 0) * 1000);
     var datetime = m.toISOString().slice(0, 19) + 'Z';
-    var url = 'https://api.v2.sondehub.org/tawhiri';
+    var url = predictionBaseUrl;
     url += '?launch_latitude=' + data.lat + '&launch_longitude=' + tawhiri_lon(data.lon);
     url += '&launch_altitude=' + data.alt + '&launch_datetime=' + datetime;
     url += '&ascent_rate=' + ascent + '&burst_altitude=' + burst + '&descent_rate=' + descent;
 
     predictInflight = true;
-    fetch(url)
-      .then(function (response) {
-        if (!response.ok) throw new Error(response.status);
-        return response.json();
+    /* Identify like the firmware's SondeHub User-Agent (version_name/version_id) via X-Client-Software;
+       set from /status.json meta in livemap.html.
+       (The custom header triggers CORS check, if rejected, retry without the header).
+       No retry after an actual HTTP error respose (e.g. 403 restriction) */
+    var clientSoftware = window.rdzClientSoftware || 'rdzTTGOsonde/unknown';
+    function fetchPrediction(withHeader) {
+      var opts = withHeader ? { headers: { 'X-Client-Software': clientSoftware } } : undefined;
+      return fetch(url, opts)
+        .then(function (response) {
+          if (!response.ok) {
+            var err = new Error(response.status);
+            err.httpStatus = response.status;
+            throw err;
+          }
+          return response.json();
+        });
+    }
+    fetchPrediction(true)
+      .catch(function (err) {
+        if (err && err.httpStatus) throw err;
+        return fetchPrediction(false);
       })
       .then(function (prediction) {
         predictInflight = false;

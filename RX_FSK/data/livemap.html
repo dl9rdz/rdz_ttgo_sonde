@@ -39,11 +39,14 @@
         if (d && d.meta && Array.isArray(d.meta.mapCenter) && d.meta.mapCenter.length >= 2) {
           mapcenter = d.meta.mapCenter;
         }
+        if (d && d.meta && d.meta.versionName && d.meta.versionId) {
+          window.rdzClientSoftware = d.meta.versionName + '/' + d.meta.versionId;
+        }
       })
       .catch(function () {})
       .finally(function () {
         var s = document.createElement('script');
-        s.src = 'livemap.js?v=map19';
+        s.src = 'livemap.js?v=map21';
         document.body.appendChild(s);
       });
   </script>
