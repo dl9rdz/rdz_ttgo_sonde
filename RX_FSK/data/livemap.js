@@ -103,12 +103,19 @@ domReady(function () {
   var currentBasemapId = null;
   var currentBasemapLayer = null;
 
-  var predictionBaseUrl = 'https://api.v2.sondehub.org/tawhiri';
+  var predictionUrls = [
+    'https://predict.rdzsonde.org/tawhiri',
+    'https://api.v2.sondehub.org/tawhiri'
+  ];
+  var predictionIndex = 0;
 
   function builtinBasemapsConfig() {
     return {
       default: 'osm',
-      predictionUrl: 'https://api.v2.sondehub.org/tawhiri',
+      predictionUrl: [
+        'https://predict.rdzsonde.org/tawhiri',
+        'https://api.v2.sondehub.org/tawhiri'
+      ],
       basemaps: [
         {
           id: 'osm',
@@ -237,11 +244,30 @@ domReady(function () {
     return basemapChoices[0].id;
   }
 
+  function predictionUrlOk(url) {
+    return typeof url === 'string' && /^https?:\/\/\S+$/.test(url);
+  }
+
+  function normalizePredictionUrls(value) {
+    var list = [];
+    if (predictionUrlOk(value)) {
+      list.push(value);
+    } else if (Array.isArray(value)) {
+      value.forEach(function(url) {
+        if (predictionUrlOk(url)) list.push(url);
+      });
+    }
+    return list;
+  }
+
   function applyBasemapConfig(cfg) {
-    /* Map-related prediction endpoint (basemaps.json/usermaps.json). A bad
-       value must not break the basemaps, so validate it separately here. */
-    if (cfg.predictionUrl && /^https?:\/\/\S+$/.test(cfg.predictionUrl)) {
-      predictionBaseUrl = cfg.predictionUrl;
+    /* Map-related prediction endpoints (basemaps.json/usermaps.json). A bad
+       value must not break the basemaps, so validate it separately here.
+       predictionUrl may be one string or an array of fallback URLs. */
+    var urls = normalizePredictionUrls(cfg.predictionUrl);
+    if (urls.length) {
+      predictionUrls = urls;
+      predictionIndex = 0;
     }
     basemapChoices = cfg.basemaps.map(function(e) {
       return { id: e.id, label: e.label || e.id, entry: e, layer: null };
@@ -1215,6 +1241,7 @@ domReady(function () {
     if (!data.lat || !data.lon || data.alt == null) return;
     if (!force && !canAutoPredict(data)) return;
     if (predictInflight) return;
+    if (!predictionUrls.length) return;
 
     if (force) predictHold = true;
 
@@ -1232,7 +1259,8 @@ domReady(function () {
 
     var m = new Date((data.time || 0) * 1000);
     var datetime = m.toISOString().slice(0, 19) + 'Z';
-    var url = predictionBaseUrl;
+    if (predictionIndex < 0 || predictionIndex >= predictionUrls.length) predictionIndex = 0;
+    var url = predictionUrls[predictionIndex];
     url += '?launch_latitude=' + data.lat + '&launch_longitude=' + tawhiri_lon(data.lon);
     url += '&launch_altitude=' + data.alt + '&launch_datetime=' + datetime;
     url += '&ascent_rate=' + ascent + '&burst_altitude=' + burst + '&descent_rate=' + descent;
@@ -1264,9 +1292,12 @@ domReady(function () {
         predictInflight = false;
         predCacheSave(data.id, prediction, data);
         draw_predict(prediction, data, false);
-      })
-      .catch(function () {
+      }, function () {
         predictInflight = false;
+        /* Stay on this server after success. After failure, the next prediction uses the next URL. */
+        if (predictionUrls.length) {
+          predictionIndex = (predictionIndex + 1) % predictionUrls.length;
+        }
         var cached = predCacheLoad(data.id);
         if (cached) draw_predict(cached.prediction, data, true);
       });

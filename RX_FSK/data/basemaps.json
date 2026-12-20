@@ -1,6 +1,9 @@
 {
   "default": "osm",
-  "predictionUrl": "https://api.v2.sondehub.org/tawhiri",
+  "predictionUrl": [
+    "https://predict.rdzsonde.org/tawhiri",
+    "https://api.v2.sondehub.org/tawhiri"
+  ],
   "basemaps": [
     {
       "id": "osm",
