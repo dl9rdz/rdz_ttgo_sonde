@@ -35,6 +35,7 @@
 #include "src/ShFreqImport.h"
 #include "src/RS41.h"
 #include "src/DFM.h"
+#include "src/IMS100.h"
 #include "src/json.h"
 #include "src/posinfo.h"
 
@@ -143,8 +144,8 @@ boolean connected = false;
 WiFiUDP udp;
 WiFiClient client;
 
-/* Sonde.h: enum SondeType { STYPE_DFM,, STYPE_RS41, STYPE_RS92, STYPE_M10M20, STYPE_M10, STYPE_M20, STYPE_MP3H }; */
-const char *sondeTypeStrSH[NSondeTypes] = { "DFM", "RS41", "RS92", "Mxx"/*never sent*/, "M10", "M20", "MRZ" };
+/* Sonde.h: enum SondeType { STYPE_DFM,, STYPE_RS41, STYPE_RS92, STYPE_M10M20, STYPE_M10, STYPE_M20, STYPE_MP3H, STYPE_IMS100 }; */
+const char *sondeTypeStrSH[NSondeTypes] = { "DFM", "RS41", "RS92", "Mxx"/*never sent*/, "M10", "M20", "MRZ", "iMS-100" };
 
 
 // moved to connSondehub.cpp
@@ -271,6 +272,9 @@ void setupChannelList() {
     }
     else if (space[1] == '3') {
       type = STYPE_MP3H;
+    }
+    else if (space[1] == 'I') {
+      type = STYPE_IMS100;
     }
     else continue;
     int active = space[3] == '+' ? 1 : 0;
@@ -834,6 +838,8 @@ struct st_configitems config_list[] = {
   {"m10m20.rxbw", 0, &sonde.config.m10m20.rxbw},
   {"mp3h.agcbw", 0, &sonde.config.mp3h.agcbw},
   {"mp3h.rxbw", 0, &sonde.config.mp3h.rxbw},
+  {"ims100.agcbw", 0, &sonde.config.ims100.agcbw},
+  {"ims100.rxbw", 0, &sonde.config.ims100.rxbw},
   {"ephftp", 79, &sonde.config.ephftp},
   /* APRS settings */
   {"call", 9, sonde.config.call},

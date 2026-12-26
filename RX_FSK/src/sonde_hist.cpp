@@ -337,6 +337,7 @@ static bool histTypeMatches(SondeType t, const char *s)
 	case STYPE_M10:
 	case STYPE_M20:  return strncmp(s, "M10", 3) == 0 || strncmp(s, "M20", 3) == 0 || strncmp(s, "Mxx", 3) == 0;
 	case STYPE_MP3H: return strncmp(s, "MP3", 3) == 0;
+	case STYPE_IMS100: return strncmp(s, "IMS", 3) == 0;
 	}
 	return false;
 }
