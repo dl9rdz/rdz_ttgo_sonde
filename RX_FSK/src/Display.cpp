@@ -1198,7 +1198,7 @@ void Display::drawGPS(DispEntry *de) {
 				snprintf(buf, 30, "%.2f%s", val/1000, de->extra+1);
 				break;
 			case 'U':
-				if(sonde.config.type == TYPE_M5_CORE2) {
+				if(sonde.config.board == BOARD_M5_CORE2) {
 					val = pmu->getAcinVoltage();
 				} else {
 					val = pmu->getVbusVoltage();
@@ -1228,7 +1228,7 @@ void Display::drawGPS(DispEntry *de) {
 					snprintf(buf, 30, "%.2f%s", val, de->extra+1);
 					break;
 				case 'I':
-					if(sonde.config.type == TYPE_M5_CORE2) {
+					if(sonde.config.board == BOARD_M5_CORE2) {
 						val = pmu->getAcinCurrent();
 					} else {
 						val = pmu->getVbusCurrent();

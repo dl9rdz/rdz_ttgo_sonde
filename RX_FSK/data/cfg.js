@@ -89,6 +89,7 @@ var cfgs = [
 [ "sd.speed", "SD card SPI speed (Hz, 0=default, e.g. 4000000, 8000000, 16000000)" ],
 [ "hist.mode", "LittleFS history (0=off, 1=last_rx.csv, 2=last_rx + light tracks lt_*.csv)" ],
 [ "", "Hardware configuration (requires reboot)", "https://github.com/dl9rdz/rdz_ttgo_sonde/wiki/Hardware-configuration"],
+[ "board", "Board type (0=autodetect, 1=other, 2=TTGO LORA32 v2.1, 3=TTGO v1/Heltec, 4=T-Beam 0.7, 5=T-Beam 1.x, 6=M5 Core, 7=M5 Core2, 8=CYD USB-C). The value mainly defines PMU configuration."],
 [ "disptype", "Display type (0=OLED/SSD1306, 1=ILI9225, 2=OLED/SH1106, 3=ILI9341, 4=ILI9342, 5=ST7789, 6=ST7796)"],
 [ "oled_sda", "OLED SDA/TFT SDA"],
 [ "oled_scl", "OLED SCL/TFT CLK"],

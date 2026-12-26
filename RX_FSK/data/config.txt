@@ -1,6 +1,9 @@
 #-------------------------------#
 # Hardware depending settings
 #-------------------------------#
+# Board type: 0=autodetect, 1=other (no PMU or other board specific setup), 2=TTGO LORA32 v2.1_1.6,
+# 3=TTGO v1/Heltec v1/v2, 4=T-Beam 0.7, 5=T-Beam 1.0/1.1/1.2, 6=M5Stack Core, 7=M5Stack Core2, 8=CYD (USB-C)
+#board=0
 # pin: 255=disabled; x=button x+128=touch button
 #button_pin=130
 #button2_pin=142

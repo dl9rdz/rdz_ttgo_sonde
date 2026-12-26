@@ -31,7 +31,7 @@ void TFTDisplay::begin() {
 	// Same for any other board with the radio wired to the display's SPI pins (same clock pin):
 	// on HSPI, the display would lose its pins when the radio calls SPI.begin() (VSPI).
 	// The bus init also must use the same miso as the sx1278 (even if we don't use miso at all for the display)
-	if(sonde.config.type == TYPE_M5_CORE2 || sonde.config.type == TYPE_M5_CORE ||
+	if(sonde.config.board == BOARD_M5_CORE2 || sonde.config.board == BOARD_M5_CORE_GRAY ||
 			sonde.config.oled_scl == sonde.config.sx1278_sck) {
 		LOG_D(TAG, "TFT shares SPI bus with radio, using VSPI\n");
 		bus = new Arduino_ESP32SPI( sonde.config.tft_rs, sonde.config.tft_cs,
@@ -63,7 +63,7 @@ void TFTDisplay::begin() {
 	tft->fillScreen(BLACK);
 	tft->setRotation(sonde.config.tft_orient);
 	tft->setTextWrap(false);
-	if(sonde.config.type == TYPE_M5_CORE2||sonde.config.type==TYPE_M5_CORE) 
+	if(sonde.config.board == BOARD_M5_CORE2||sonde.config.board==BOARD_M5_CORE_GRAY) 
 		tft->invertDisplay(true);
 	LOG_D(TAG, "TFT init: done\n");
 }

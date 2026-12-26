@@ -892,6 +892,7 @@ struct st_configitems config_list[] = {
   /* LittleFS last RX / light tracks: 0=off 1=last_rx 2=last_rx+lt_* */
   {"hist.mode", 0, &sonde.config.hist.mode},
   /* Hardware dependeing settings */
+  {"board", 0, &sonde.config.board},
   {"disptype", 0, &sonde.config.disptype},
   {"norx_timeout", 0, &sonde.config.norx_timeout},
   {"oled_sda", 0, &sonde.config.oled_sda},
@@ -1550,7 +1551,12 @@ void setup()
   }
 
   LOG_I(TAG, "Reading initial configuration");
+  int detected = sonde.config.board;
+  sonde.config.board = BOARD_AUTO;
   setupConfigData();    // configuration must be read first due to OLED ports!!!
+  LOG_I(TAG, "Board type: autodetect=%d (%s), config=%d (%s)\n",
+        detected, boardName(detected), sonde.config.board, boardName(sonde.config.board));
+  if (sonde.config.board <= BOARD_AUTO || sonde.config.board > BOARD_MAX) sonde.config.board = detected;
 
   startupPower();
 
@@ -1576,10 +1582,10 @@ void setup()
 
     SPI.begin(18, 19, 23, -1);    // CKL, MISO, MOSI, CS)
   } else 
-  if (sonde.config.type == TYPE_M5_CORE2) {
+  if (sonde.config.board == BOARD_M5_CORE2) {
     // Core2 uses Pin 38 for MISO
     SPI.begin(18, 38, 23, -1);
-  } else if (sonde.config.type == TYPE_M5_CORE) {
+  } else if (sonde.config.board == BOARD_M5_CORE_GRAY) {
     SPI.begin(18, 19, 23, -1);
     // GPIO26 is reset
     pinMode(26, OUTPUT);

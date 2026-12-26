@@ -102,7 +102,7 @@ protected:
 
 class AXP2101PMU : public PMU {
 public:
-    AXP2101PMU(i2c_master_dev_handle_t dev) : PMU(dev) { };
+    AXP2101PMU(i2c_master_dev_handle_t dev) : PMU(dev) { type = TYPE_AXP2101; };
     int init();
     void disableAllIRQ();
     void enableIRQ();

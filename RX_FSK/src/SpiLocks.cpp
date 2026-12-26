@@ -14,6 +14,6 @@ SemaphoreHandle_t sdSpiLock() {
 
 SemaphoreHandle_t tftSpiLock() {
 	/* DisplayTFT puts the M5 panel on VSPI with the radio, even if the clock pin was edited. */
-	if (sonde.config.type == TYPE_M5_CORE2 || sonde.config.type == TYPE_M5_CORE) return radioSpiLock;
+	if (sonde.config.board == BOARD_M5_CORE2 || sonde.config.board == BOARD_M5_CORE_GRAY) return radioSpiLock;
 	return sharesRadioPins(sonde.config.oled_scl) ? radioSpiLock : hspiLock;
 }

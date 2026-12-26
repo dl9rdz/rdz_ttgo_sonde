@@ -60,17 +60,9 @@ String ConnSystem::getStatus() {
   const char *rs92 = "not supported in this version";
 #endif
 
-  int i = 0;
-  const char *fpstr;
-  while (fingerprintValue[i] != sonde.fingerprint && fingerprintValue[i] != -1) i++;
-  if (fingerprintValue[i] == -1) {
-    fpstr = "Unknown board";
-  } else {
-    fpstr = fingerprintText[i];
-  }
-  snprintf(buf, 1024, "Autodetect info: Fingerprint %d (", sonde.fingerprint);
+  strcpy(buf, "Board: ");
   int p = strlen(buf);
-  escapeJson(buf+p, fpstr, 1024-p);
+  boardInfo(buf+p, 1024-p);
   char nowstr[30];
   time_t now;
   struct tm timeinfo;
@@ -78,7 +70,7 @@ String ConnSystem::getStatus() {
   gmtime_r(&now, &timeinfo);
   strftime(nowstr, 30, "%Y-%m-%dT%H:%M:%S", &timeinfo);
   p = strlen(buf);
-  snprintf(buf+p, 1024-p, ")<br>%s, Uptime: ", nowstr);
+  snprintf(buf+p, 1024-p, "<br>%s, Uptime: ", nowstr);
   appendUptime(buf, 1024, uptime);
   strlcat(buf, ", WiFi uptime: ", 1024);
   appendUptime(buf, 1024, uptime - netup_time);

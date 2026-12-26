@@ -227,7 +227,7 @@ int AXP192PMU::init() {
     // LDO2: LoRa VCC on T-BEAM, PERI_VDD on M5Core2 (LCD)
     setLDO2(3300);
     enableLDO2();
-    if(sonde.config.type == TYPE_M5_CORE2) {
+    if(sonde.config.board == BOARD_M5_CORE2) {
         // Display backlight (LCD_BL) on M5 Core2
         setDC3(3300);
         enableDC3();
@@ -475,7 +475,7 @@ float AXP192PMU::getTemperature() {
 // return 0: ok, -1: error
 int AXP2101PMU::init() {
     // Initialize AXP2101, for T-BEAM v1.2 or M5Stack Core2 v1.1
-    const bool is_core2 = (sonde.config.type == TYPE_M5_CORE2);
+    const bool is_core2 = (sonde.config.board == BOARD_M5_CORE2);
 
     // Hard-coded for now, disable DC2/3/4/5 ALDO1,4 BLDO1/2 DLDO1/2
     int val = readRegister(AXP2101_DC_ONOFF_DVM_CTRL);

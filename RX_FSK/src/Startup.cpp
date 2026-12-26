@@ -17,28 +17,100 @@ extern int initlevels[40];
 extern PMU *pmu;
 extern void flashLed(int ms);
 
-int fingerprintValue[]={ 17, 31, 64, 4, 55, 48, 23, 128+23, 119, 128+119, 95, 79, 91, -1 };
-const char *fingerprintText[]={
-  "TTGO T-Beam (new version 1.0),  I2C not working after powerup, assuming 0.9\" OLED@21,22",
-  "TTGO LORA32 v2.1_1.6 (0.9\" OLED@21,22)",
-  "TTGO LORA v1.0 (0.9\" OLED@4,15)",
-  "Heltec v1/v2 (0.9\"OLED@4,15)",
-  "TTGO T-Beam (V0.7), 0.9\" OLED@21,22",
-  "TTGO T-Beam (V0.7), SPI TFT@4,21,22",
-  "TTGO T-Beam (V1.0), 0.9\" OLED@21,22",
-  "TTGO T-Beam (V1.0), SPI TFT@4,13,14",
-  "TTGO T-Beam (V1.1), 0.9\" OLED@21,22",
-  "TTGO T-Beam (V1.1), SPI TFT@4,13,14",
-  "M5 Core Gray",
-  "M5 Core Gray?",
-  "CYB (USB-C) w/ SPI display + Ra02",
-};
+// I2C addresses used for board detection (all on GPIO 21, 22)
+#define BM8563_ADDRESS 0x51   // RTC, M5Stack Core2
+#define BMM150_ADDRESS 0x10   // magnetometer, M5Stack Core Gray
+#define SSD1306_ADDRESS 0x3c  // OLED
 
+static bool i2cProbe(uint8_t addr);
+
+static const char *oledInfo = "";   // result of the T-Beam 1.x OLED check, for the web interface
+
+// Set default configuration (mostly pins) for a specific board. Everything can be changed in config.txt
 static void applyBoardDefaults(BoardTypes board) {
 	switch(board) {
+	default:
+		break;
+	case BOARD_TTGO_LORA_2:
+		// TODO: Maybe find some other default values for touch buttons?
+		sonde.config.button_pin = -1;  // not good with SD-Card: 2 + 128;	 // GPIO2 / T2
+		sonde.config.button2_pin = -1;  // not good with SD-Card: 14 + 128;   // GPIO14 / T6
+		sonde.config.led_pout = 25;
+		sonde.config.batt_adc = 35;
+		sonde.config.sd.cs = 13;
+		sonde.config.sd.miso = 2;
+		sonde.config.sd.mosi = 15;
+		sonde.config.sd.clk = 14;
+		break;
+	case BOARD_TBEAM_0_7:
+		sonde.config.button_pin = 39;
+		sonde.config.button2_pin = T4 + 128;  // T4 == GPIO13
+		sonde.config.gps_rxd = 12;
+		// Check if we possibly have a large display
+		if(initlevels[21]==0) {
+			LOG_I(TAG, "T-Beam v0.7 board with large TFT display\n");
+			sonde.config.disptype = 1;
+			sonde.config.oled_sda = 4;
+			sonde.config.oled_scl = 21;
+			sonde.config.oled_rst = 22;
+			sonde.config.tft_rs = 2;
+			sonde.config.tft_cs = 0;
+			sonde.config.spectrum = -1; // no spectrum for now on large display
+			sonde.config.screenfile = 2;
+		}
+		break;
+	case BOARD_TBEAM_1_X:
+	       {
+		sonde.config.button_pin = 38;
+		sonde.config.button2_pin = 15 + 128; //T4 + 128;  // T4 = GPIO13
+		// Maybe in future use as default only PWR as button2?
+		//config.button2_pin = 255;
+		sonde.config.button2_axp = 1;
+		sonde.config.gps_rxd = 34;
+		sonde.config.gps_txd = 12;
+		// Check for I2C-Display@21,22
+		i2cProbe(SSD1306_ADDRESS);
+		delay(100);  // otherwise its too fast?!
+		bool oled = i2cProbe(SSD1306_ADDRESS);
+		Wire.end();
+		if(!oled && sonde.fingerprint!=17) {  // hmm. 17 after powerup with oled commected and no i2c answer!?!?
+			oledInfo = ", no OLED found";
+			LOG_I(TAG, "T-Beam, no I2C display found, assuming large TFT display\n");
+			// CS=0, RST=14, RS=2, SDA=4, CLK=13
+			sonde.config.disptype = 1;
+			sonde.config.oled_sda = 4;
+			sonde.config.oled_scl = 13;
+			sonde.config.oled_rst = 14;
+			sonde.config.tft_rs = 2;
+			sonde.config.tft_cs = 0;
+			sonde.config.spectrum = -1; // no spectrum for now on large display
+			sonde.config.screenfile = 2;
+		} else {
+			// OLED display, pins 21,22 ok...
+			oledInfo = ", OLED";
+			LOG_I(TAG, "T-Beam with I2C OLED display\n");
+		}
+	       }
+	       break;
+	case BOARD_M5_CORE2:
+		sonde.config.button_pin = 255;
+		sonde.config.button2_pin = 255;
+		sonde.config.button2_axp = 1;
+		sonde.config.disptype = 4;  // ILI9342
+		sonde.config.oled_sda = 23;
+		sonde.config.oled_scl = 18;
+		sonde.config.oled_rst = -1;
+		sonde.config.tft_rs = 15;
+		sonde.config.tft_cs = 5;
+		sonde.config.screenfile = 4;
+		sonde.config.gps_rxd = 13;
+		sonde.config.gps_txd = -1;  // 14
+		sonde.config.sx1278_ss = 33;
+		sonde.config.sx1278_miso = 38;
+		sonde.config.sx1278_mosi = 23; //MOSI;
+		sonde.config.sx1278_sck = 18; // SCK;
+		break;
 	case BOARD_M5_CORE_GRAY:
-		LOG_I(TAG, "Autoconfig: M5stack Core Gray board detected\n");
-		sonde.config.type = TYPE_M5_CORE;
 		sonde.config.button_pin = 39;
 		sonde.config.button2_pin = 38;
 		sonde.config.button2_axp = 0;
@@ -59,7 +131,6 @@ static void applyBoardDefaults(BoardTypes board) {
 		sonde.config.sx1278_sck = 18; // SCK;
 		break;
 	case BOARD_TTGOv1_HELTEC:
-		LOG_I(TAG, "Autoconfig: looks like TTGO v1 / Heltec v1/V2 board\n");
 		sonde.config.oled_sda = 4;
 		sonde.config.oled_scl = 15;
 		sonde.config.oled_rst = 16;
@@ -75,9 +146,10 @@ static void applyBoardDefaults(BoardTypes board) {
 	case BOARD_CYD_E32R28T:
 	       {
 		SPIClass *hspi = new SPIClass(HSPI);
-		LOG_I(TAG, "Autoconfig: looks like a CYD (new) E32R28T");
 		// SPI.begin(SCK, MISO, MOSI, SS);
 		hspi->begin(14, 12, 13, -1);
+		pinMode(27, OUTPUT);
+		digitalWrite(27, 1);  // radio CS (radio might be on the same bus)
 	 	pinMode(2, OUTPUT);
 		digitalWrite(15, 1);  // CS
 		pinMode(15, OUTPUT);
@@ -105,6 +177,14 @@ static void applyBoardDefaults(BoardTypes board) {
 		hspi->transfer(buf, 4);
 		digitalWrite(15, 1);
                 hspi->endTransaction();
+
+		// Is the radio wired to the display's SPI pins? (SX1278 RegVersion 0x42 reads 0x12)
+		hspi->beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
+		digitalWrite(27, 0);
+		hspi->transfer(0x42);
+		bool radioOnTftBus = hspi->transfer(0) == 0x12;
+		digitalWrite(27, 1);
+		hspi->endTransaction();
                 hspi->end();
 		LOG_D(TAG, "Device ID: %x %x %x\n", buf[1], buf[2], buf[3]);
 		// my ST7789 identifies as c0 d9 ff
@@ -120,9 +200,20 @@ static void applyBoardDefaults(BoardTypes board) {
 		sonde.config.gps_rxd = 35;
 		sonde.config.gps_txd = -1;
 		sonde.config.sx1278_ss = 27;
-		sonde.config.sx1278_miso = 19;
-		sonde.config.sx1278_mosi= 23;
-		sonde.config.sx1278_sck = 18;
+		if(radioOnTftBus) {
+			LOG_I(TAG, "Radio found on TFT SPI bus, SD card slot available\n");
+			sonde.config.sx1278_miso = 12;
+			sonde.config.sx1278_mosi = 13;
+			sonde.config.sx1278_sck = 14;
+			sonde.config.sd.cs = 5;
+			sonde.config.sd.miso = 19;
+			sonde.config.sd.mosi = 23;
+			sonde.config.sd.clk = 18;
+		} else {  // external SPI connector (shared with SD card slot, so no SD card)
+			sonde.config.sx1278_miso = 19;
+			sonde.config.sx1278_mosi = 23;
+			sonde.config.sx1278_sck = 18;
+		}
 		sonde.config.button_pin = 0;
 		sonde.config.button2_pin = -1;
 	       }
@@ -131,155 +222,84 @@ static void applyBoardDefaults(BoardTypes board) {
 }
 
 
-void startupBoardDetect() {
-	sonde.fingerprint = initlevels[4];
-	sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[12];
-	sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[16];
-	sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[17];
-	sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[21];
-	sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[22];
-	sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[23];
-	LOG_I(TAG, "Board fingerprint is %d\n", sonde.fingerprint);
+static bool i2cProbe(uint8_t addr) {
+	Wire.begin(21, 22);
+	Wire.beginTransmission(addr);
+	return Wire.endTransmission() == 0;
+}
+
+static bool i2cProbeRetry(uint8_t addr) {
+	if(i2cProbe(addr)) return true;
+	delay(400);
+	return i2cProbe(addr);
+}
+
+// The pin levels at startup are not fully reliable, so an answer from an I2C chip has priority.
+// But no answer does not prove anything (e.g. T-Beam 1.0 sometimes has no working I2C after power up)
+static BoardTypes detectBoard() {
+	// CYD (new boards with USB-C, E32R28T&E32N28T)
+	// GPIO4 is pulled high (pull up on audio enable) and GPIO21 is pulled low (pulldown on TFT backlight control)
+	// GPIO 12, 16, 17 can be 0 or 1. GPIO22=0: T-Beam with I2C not working, GPIO23=0: TTGO v1
+	if(initlevels[4]==1 && initlevels[21]==0 && initlevels[22]==1 && initlevels[23]==1 && !i2cProbe(AXP192_SLAVE_ADDRESS))
+		return BOARD_CYD_E32R28T;
 
 	if(initlevels[16]==0) {
 		// Plain M5 Core Gray sometimes ends up here (without Lora/GPS board attached, or after reboot)
 		// 71 w/o GPS, 79 after reboot via flash utility
-		if(sonde.fingerprint == 79 || sonde.fingerprint==71)      
-			applyBoardDefaults(BOARD_M5_CORE_GRAY);
-		else
-			applyBoardDefaults(BOARD_TTGOv1_HELTEC);
+		if(sonde.fingerprint == 79 || sonde.fingerprint==71)
+			return BOARD_M5_CORE_GRAY;
+		return BOARD_TTGOv1_HELTEC;
+	}
+	if(initlevels[17]==0) {
+		// T-Beam 1.0, M5Stack Core2: GPIO12=0.  T-Beam 1.1: GPIO4=1, GPIO12=1.  T-Beam 0.7: GPIO4=0, GPIO12=1
+		if(initlevels[12]==0 || initlevels[4]==1)
+			return i2cProbeRetry(BM8563_ADDRESS) ? BOARD_M5_CORE2 : BOARD_TBEAM_1_X;
+		// PMU answers: T-Beam 1.x with unexpected pin levels
+		return i2cProbeRetry(AXP192_SLAVE_ADDRESS) ? BOARD_TBEAM_1_X : BOARD_TBEAM_0_7;
+	}
+	// Looks like a TTGO V2.1_1.6, could also be a M5 Core or CYD, or a T-Beam 1.x / Core2 with wrong GPIO17 level
+	// M5 core has I2C devices 0x10 0x68 0x75
+	if(i2cProbeRetry(BMM150_ADDRESS)) return BOARD_M5_CORE_GRAY;
+	if(i2cProbe(AXP192_SLAVE_ADDRESS)) // Same for AXP2101
+		return i2cProbe(BM8563_ADDRESS) ? BOARD_M5_CORE2 : BOARD_TBEAM_1_X;
+	if(initlevels[4]==1 && initlevels[21]==0) return BOARD_CYD_E32R28T;
+	return BOARD_TTGO_LORA_2;
+}
 
-	} else {
-		sonde.config.oled_sda = 21;
-		sonde.config.oled_scl = 22;
-		if(initlevels[17]==0) { // T-Beam or M5Stack Core2?
-			int tbeam=7;
-			if(initlevels[12]==0) {
-				tbeam = 10;
-				LOG_I(TAG, "Autoconfig: looks like T-Beam 1.0 or M5Stack Core2 board\n");
-			} else if ( initlevels[4]==1 && initlevels[12]==1 ) {
-				tbeam = 11;
-				LOG_I(TAG, "Autoconfig: looks like T-Beam 1.1 board\n");
-			}
-			if(tbeam == 10  || tbeam == 11) {  // T-Beam v1.0  or T-Beam v1.1
-				Wire.begin(21, 22);
-#define BM8563_ADDRESS 0x51
-				Wire.beginTransmission(BM8563_ADDRESS);
-				byte err = Wire.endTransmission();
-				if(err) { // try again
-				  delay(400);
-				  Wire.beginTransmission(BM8563_ADDRESS);
-				  err = Wire.endTransmission();
-				}
-				if(err==0) {
-					LOG_I(TAG, "M5stack Core2 board detected\n");
-					sonde.config.type = TYPE_M5_CORE2;
-					sonde.config.button_pin = 255;
-					sonde.config.button2_pin = 255;
-					sonde.config.button2_axp = 1;
-					sonde.config.disptype = 4;  // ILI9342
-					sonde.config.oled_sda = 23;
-					sonde.config.oled_scl = 18;
-					sonde.config.oled_rst = -1;
-					sonde.config.tft_rs = 15;
-					sonde.config.tft_cs = 5;
-					sonde.config.screenfile = 4;
-					sonde.config.gps_rxd = 13;
-					sonde.config.gps_txd = -1;  // 14
-					sonde.config.sx1278_ss = 33;
-					sonde.config.sx1278_miso = 38;
-					sonde.config.sx1278_mosi = 23; //MOSI;
-					sonde.config.sx1278_sck = 18; // SCK;
-				} else { // some t-beam...
-					sonde.config.button_pin = 38;
-					sonde.config.button2_pin = 15 + 128; //T4 + 128;  // T4 = GPIO13
-					// Maybe in future use as default only PWR as button2?
-					//config.button2_pin = 255;
-					sonde.config.button2_axp = 1;
-					sonde.config.gps_rxd = 34;
-					sonde.config.gps_txd = 12;
-					// Check for I2C-Display@21,22
-#define SSD1306_ADDRESS 0x3c
-						Wire.beginTransmission(SSD1306_ADDRESS);
-						err = Wire.endTransmission();
-					delay(100);  // otherwise its too fast?!
-						Wire.beginTransmission(SSD1306_ADDRESS);
-						err = Wire.endTransmission();
-					if(err!=0 && sonde.fingerprint!=17) {  // hmm. 17 after powerup with oled commected and no i2c answer!?!?
-					sonde.fingerprint |= 128;
-					LOG_I(TAG, "T-Beam, no I2C display found, assuming large TFT display\n");
-					// CS=0, RST=14, RS=2, SDA=4, CLK=13
-					sonde.config.disptype = 1;
-					sonde.config.oled_sda = 4;
-					sonde.config.oled_scl = 13;
-					sonde.config.oled_rst = 14;
-					sonde.config.tft_rs = 2;
-					sonde.config.tft_cs = 0;
-					sonde.config.spectrum = -1; // no spectrum for now on large display
-					sonde.config.screenfile = 2;
-					} else {
-					// OLED display, pins 21,22 ok...
-					sonde.config.disptype = 0;
-					LOG_I(TAG, "T_BEAM with I2C OLED display\n");
-					}
-				}
-			} else {
-				LOG_I(TAG, "Autoconfig: looks like T-Beam v0.7 board");
-				sonde.config.button_pin = 39;
-				sonde.config.button2_pin = T4 + 128;  // T4 == GPIO13
-				sonde.config.gps_rxd = 12;
-				// Check if we possibly have a large display
-				if(initlevels[21]==0) {
-					LOG_I(TAG, "Autoconfig: looks like T-Beam v0.7 board with large TFT display");
-					sonde.config.disptype = 1;
-					sonde.config.oled_sda = 4;
-					sonde.config.oled_scl = 21;
-					sonde.config.oled_rst = 22;
-					sonde.config.tft_rs = 2;
-					sonde.config.tft_cs = 0;
-					sonde.config.spectrum = -1; // no spectrum for now on large display
-					sonde.config.screenfile = 2;
-				}
-			}
-		} else {
-			LOG_I(TAG, "Looks like a TTGO V2.1_1.6, could also be a M5 Core, or CYD\n");
-			// M5 core has I2C devices 0x16 0x68 0x75
-			Wire.begin(21, 22);
-#define BMM150 0x10
-			Wire.beginTransmission(BMM150);
-			byte err = Wire.endTransmission();
-			if(err) { // try again
-				 delay(400);
-				 Wire.beginTransmission(BMM150);
-				 err = Wire.endTransmission();
-			}
-			if(err==0) {
-				applyBoardDefaults(BOARD_M5_CORE_GRAY);
-			} else {
-				// On CYD (new boards with USB-C, E32R28T&E32N28T)
-				// GPIO4 is pulled high (pull up on audio enable) and GPIO21 is pulled low (polldown on TFT backlight control)
-				if(initlevels[4]==1 && initlevels[21]==0) {
-					applyBoardDefaults(BOARD_CYD_E32R28T);
-				} else { 
-					// Likely a TTGO V2.1_1.6
-					// TODO: Maybe find some other default values for touch buttons?
-					sonde.config.button_pin = -1;  // not good with SD-Card: 2 + 128;	 // GPIO2 / T2
-					sonde.config.button2_pin = -1;  // not good with SD-Card: 14 + 128;   // GPIO14 / T6
-					sonde.config.led_pout = 25;
-					sonde.config.batt_adc = 35; 
-					sonde.config.sd.cs = 13;
-					sonde.config.sd.miso = 2;
-					sonde.config.sd.mosi = 15;
-			sonde.config.sd.clk = 14;
-				}
-			}
-		}
+const char *boardName(int board) {
+	switch(board) {
+	case BOARD_AUTO: return "autodetect";
+	case BOARD_OTHER: return "other";
+	case BOARD_TTGO_LORA_2: return "TTGO LORA32 v2.1_1.6";
+	case BOARD_TTGOv1_HELTEC: return "TTGO v1 / Heltec v1/v2";
+	case BOARD_TBEAM_0_7: return "T-Beam 0.7";
+	case BOARD_TBEAM_1_X: return "T-Beam 1.0/1.1/1.2";
+	case BOARD_M5_CORE_GRAY: return "M5Stack Core Gray";
+	case BOARD_M5_CORE2: return "M5Stack Core2";
+	case BOARD_CYD_E32R28T: return "CYD (USB-C) E32R28T";
+	default: return "invalid";
 	}
 }
 
-#ifndef SSD1306_ADDRESS
-#define SSD1306_ADDRESS 0x3c
-#endif
+// Board info for the web interface
+void boardInfo(char *buf, size_t len) {
+	const char *pmutype = !pmu ? "none" : pmu->type == TYPE_AXP192 ? "AXP192" : pmu->type == TYPE_AXP2101 ? "AXP2101" : "unknown";
+	snprintf(buf, len, "%s, PMU: %s%s, Fingerprint: %d", boardName(sonde.config.board), pmutype, oledInfo, sonde.fingerprint);
+}
+
+// Detect the board and set its default pins. Returns the detected board. Called before config.txt is read, so everything set there has priority
+int startupBoardDetect() {
+	static const int fppins[] = { 4, 12, 16, 17, 21, 22, 23 };
+	sonde.fingerprint = 0;
+	for(int pin : fppins) sonde.fingerprint = (sonde.fingerprint<<1) | initlevels[pin];
+	LOG_I(TAG, "Board fingerprint is %d\n", sonde.fingerprint);
+
+	BoardTypes board = detectBoard();
+	Wire.end();
+	applyBoardDefaults(board);
+	return board;
+}
+
 bool ssd1306_found = false;
 bool axp_found = false;
 
@@ -315,10 +335,8 @@ int scanI2Cdevice(void)
 }
 
 void startupPower() {
-  // NOT TTGO v1 (fingerprint 64) or Heltec v1/v2 board (fingerprint 4)
-  // and NOT TTGO Lora32 v2.1_1.6 (fingerprint 31/63)
-  if ( ( (sonde.fingerprint & (64 + 31)) != 31) && ((sonde.fingerprint & 16) == 16) ) {
-    // FOr T-Beam 1.0
+  // Boards with AXP192 / AXP2101 PMU
+  if (sonde.config.board == BOARD_TBEAM_1_X || sonde.config.board == BOARD_M5_CORE2) {
     for (int i = 0; i < 2; i++) { // try multiple times
       // Note: the PMU code (PMU::getInstance) joins the I2C bus created here by Wire.begin(),
       // so Wire.begin() must stay before PMU::getInstance()

@@ -84,17 +84,7 @@ static size_t httpd_template_resolve(const char *var, char *out, size_t out_cap)
 	} else if (strcmp(var, "FULLNAMEID") == 0) {
 		snprintf(out, out_cap, "%s-%c%d", version_id, FS_MAJOR + 'A' - 1, FS_MINOR);
 	} else if (strcmp(var, "AUTODETECT_INFO") == 0) {
-		const char *fpstr;
-		int i = 0;
-		while (fingerprintValue[i] != sonde.fingerprint && fingerprintValue[i] != -1) {
-			i++;
-		}
-		if (fingerprintValue[i] == -1) {
-			fpstr = "Unknown board";
-		} else {
-			fpstr = fingerprintText[i];
-		}
-		snprintf(out, out_cap, "Fingerprint %d (%s)", sonde.fingerprint, fpstr);
+		boardInfo(out, out_cap);
 	} else if (strcmp(var, "EPHSTATE") == 0) {
 #if FEATURE_RS92
 		snprintf(out, out_cap, "%s", ephtxt[ephstate]);
@@ -269,15 +259,15 @@ static void url_decode_inplace(char *s)
 }
 
 /* In-place form parser table. Config save posts every UI key plus the optional
- * button touch checkboxes (98 keys + button_pin# / button2_pin# = 100).
+ * button touch checkboxes (99 keys + button_pin# / button2_pin# = 101).
  * handleConfigPost() rewrites /config.txt from only the parsed fields, so a
  * truncated POST drops the tail.
  *
  * TODO: This fixed form-urlencoded table is still a hard field-count limit of
- * 100. Replace config save with a different mechanism later, for example a JSON
+ * 120. Replace config save with a different mechanism later, for example a JSON
  * PUT/POST of the whole config, or a direct write of the config file.
  */
-#define FORM_KV_MAX 100
+#define FORM_KV_MAX 120
 struct FormKV {
 	const char *name;
 	const char *value;
@@ -1625,16 +1615,8 @@ static esp_err_t qrg_json_get(httpd_req_t *req)
 /* Fill buf with meta object fields (no surrounding braces). Returns bytes written or -1. */
 static int format_meta_fields(char *buf, size_t cap)
 {
-	const char *fpstr = "Unknown board";
-	int i = 0;
-	while (fingerprintValue[i] != sonde.fingerprint && fingerprintValue[i] != -1) {
-		i++;
-	}
-	if (fingerprintValue[i] != -1) {
-		fpstr = fingerprintText[i];
-	}
 	char board[96];
-	snprintf(board, sizeof(board), "Fingerprint %d (%s)", sonde.fingerprint, fpstr);
+	boardInfo(board, sizeof(board));
 	char board_esc[128];
 	json_escape(board_esc, sizeof(board_esc), board);
 

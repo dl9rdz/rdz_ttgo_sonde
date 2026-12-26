@@ -6,17 +6,19 @@
 #include <inttypes.h>
 #include <Arduino.h>
 
+// Board type (config option "board"). The numbers are stored in config.txt: never change them,
+// add new boards at the end.
 typedef enum BoardTypes {
-   BOARD_TBEAM_0_7,
-   BOARD_TBEAM_1_0,
-   BOARD_TBEAM_1_1,
-   BOARD_TBEAM_1_2,
-   BOARD_TTGO_LORA_2,
-   BOARD_TTGOv1_HELTEC,
-   BOARD_M5_CORE_GRAY,
-   BOARD_M5_CORE2,
-   BOARD_CYD_E32R28T,
-   BOARD_UNKNOWN
+   BOARD_AUTO = 0,            // use the autodetected board
+   BOARD_OTHER = 1,           // no board specific setup (PMU, M5 display); never autodetected
+   BOARD_TTGO_LORA_2 = 2,     // TTGO LORA32 v2.1_1.6
+   BOARD_TTGOv1_HELTEC = 3,   // TTGO v1, Heltec v1/v2
+   BOARD_TBEAM_0_7 = 4,
+   BOARD_TBEAM_1_X = 5,       // T-Beam 1.0, 1.1 (AXP192), 1.2 (AXP2101)
+   BOARD_M5_CORE_GRAY = 6,
+   BOARD_M5_CORE2 = 7,
+   BOARD_CYD_E32R28T = 8,
+   BOARD_MAX = BOARD_CYD_E32R28T
 } BoardTypes;
 
 
@@ -271,11 +273,8 @@ struct st_hist {
 	int mode;
 };
 
-// to be extended
-enum { TYPE_TTGO, TYPE_M5_CORE2, TYPE_M5_CORE };
-
 typedef struct st_rdzconfig {
-	int type;			// autodetected type, TTGO or M5_CORE2
+	int board;			// board type (BoardTypes), 0=autodetect
 	// hardware configuration
 	int button_pin;			// PIN port number menu button (+128 for touch mode)
 	int button2_pin;		// PIN port number menu button (+128 for touch mode)

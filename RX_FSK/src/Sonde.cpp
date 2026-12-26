@@ -77,9 +77,11 @@ void Sonde::defaultConfig() {
 	config.power_pout = -1;
 	config.spectrum=10;
 	config.b2mute = 360;
-	// Try autodetecting board type
-	config.type = TYPE_TTGO;
-  	// Seems like on startup, GPIO4 is 1 on v1 boards, 0 on v2.1 boards?
+	// General hardware defaults. Board specific defaults: see startupBoardDetect()
+	config.button_pin = -1;
+	config.button2_pin = -1;
+	config.oled_sda = 21;
+	config.oled_scl = 22;
 	config.gps_rxd = -1;
 	config.gps_txd = -1;
 	config.batt_adc = -1;
@@ -106,7 +108,7 @@ void Sonde::defaultConfig() {
 	// TFT RS and CS not used for LCD, if TFT detected this will be changed below
 	config.tft_rs = -1;
 	config.tft_cs = -1;
-	startupBoardDetect();
+	config.board = startupBoardDetect();
 	//
 	config.noisefloor = -125;
 	strcpy(config.call,"NOCALL");
