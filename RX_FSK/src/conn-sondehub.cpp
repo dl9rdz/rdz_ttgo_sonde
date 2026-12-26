@@ -700,7 +700,7 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
     if (((int)s->d.lat == 0) && ((int)s->d.lon == 0)) return;     // Sometimes these values are zeroes. Don't send those to the sondehub
     if ((int)s->d.alt > 50000) return;    // If alt is too high don't send to SondeHub
                                           // M20 data does not include #sat information
-    if ( realtype != STYPE_M20 && (int)s->d.sats < 4) return;     // If not enough sats don't send to SondeHub
+    if ( realtype != STYPE_M20 && realtype != STYPE_IMS100 && (int)s->d.sats < 4) return;     // If not enough sats don't send to SondeHub
 
     if ( abs(now - (time_t)s->d.time) > (3600 * SONDEHUB_TIME_THRESHOLD) ) {
         LOG_E(TAG, "Sonde time %d too far from current UTC time %ld", s->d.time, now);
@@ -717,6 +717,9 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
 
     memset(rs_msg, 0, MSG_SIZE);
     w = rs_msg;
+    char serialbuf[24];   // SondeHub expects "IMS100-<sn>" for Meisei iMS-100
+    if (realtype == STYPE_IMS100) snprintf(serialbuf, sizeof(serialbuf), "IMS100-%s", s->d.ser);
+    else snprintf(serialbuf, sizeof(serialbuf), "%s", s->d.ser);
 
     sprintf(w,
             " {"
@@ -739,15 +742,15 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
             "\"type\": \"%s\",",
             version_name, version_id, conf->callsign,
             timeinfo.tm_year + 1900, timeinfo.tm_mon + 1, timeinfo.tm_mday, timeinfo.tm_hour, timeinfo.tm_min, timeinfo.tm_sec,
-            manufacturer_string[realtype], s->d.ser,
+            manufacturer_string[realtype], serialbuf,
             ts.tm_year + 1900, ts.tm_mon + 1, ts.tm_mday, ts.tm_hour, ts.tm_min, ts.tm_sec, sonde_msec,
             (float)s->d.lat, (float)s->d.lon, (float)s->d.alt, (float)s->freq, (float)s->d.hs, (float)s->d.vs,
             (float)s->d.dir, -((float)s->rssi / 2), s->d.vframe, sondeTypeStrSH[realtype]
                 );
     w += strlen(w);
 
-    // Only send sats if not M20
-    if (realtype != STYPE_M20) {
+    // Only send sats if the sonde type transmits it (not M20, not iMS-100)
+    if (realtype != STYPE_M20 && realtype != STYPE_IMS100) {
         sprintf(w, "\"sats\": %d,", (int)s->d.sats);
         w += strlen(w);
     }

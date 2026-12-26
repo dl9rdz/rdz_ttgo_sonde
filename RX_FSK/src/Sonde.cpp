@@ -15,6 +15,7 @@
 #include "DFM.h"
 #include "M10M20.h"
 #include "MP3H.h"
+#include "IMS100.h"
 #include "Radio.h"
 #include "Display.h"
 #include "Keyboard.h"
@@ -29,10 +30,10 @@ const char *evstring[]={"NONE", "KEY1S", "KEY1D", "KEY1M", "KEY1L", "KEY2S", "KE
 const char *RXstr[]={"RX_OK", "RX_TIMEOUT", "RX_ERROR", "RX_UNKNOWN"};
 
 // Dependency to enum SondeType
-const char *sondeTypeStr[NSondeTypes] = { "DFM ", "RS41", "RS92", "Mxx ", "M10 ", "M20 ", "MP3H" };
-const char *sondeTypeLongStr[NSondeTypes] = { "DFM (all)", "RS41", "RS92", "M10/M20", "M10 ", "M20 ", "MP3-H1" };
-const char sondeTypeChar[NSondeTypes] = { 'D', '4', 'R', 'M', 'M', '2', '3' };
-const char *manufacturer_string[]={"Graw", "Vaisala", "Vaisala", "Meteomodem", "Meteomodem", "Meteomodem", "Meteo-Radiy"};
+const char *sondeTypeStr[NSondeTypes] = { "DFM ", "RS41", "RS92", "Mxx ", "M10 ", "M20 ", "MP3H", "IMS1" };
+const char *sondeTypeLongStr[NSondeTypes] = { "DFM (all)", "RS41", "RS92", "M10/M20", "M10 ", "M20 ", "MP3-H1", "iMS-100" };
+const char sondeTypeChar[NSondeTypes] = { 'D', '4', 'R', 'M', 'M', '2', '3', 'I' };
+const char *manufacturer_string[]={"Graw", "Vaisala", "Vaisala", "Meteomodem", "Meteomodem", "Meteomodem", "Meteo-Radiy", "Meisei"};
 // ephftp path template: $Y=4-digit year, $D=3-digit day of year, $y=2-digit year (see geteph.cpp eph_fmt_path)
 const char *DEFEPH="gssc.esa.int/cddis/gnss/data/daily/$Y/$D/brdc$D0.$yn.gz";
 
@@ -132,6 +133,8 @@ void Sonde::defaultConfig() {
 	config.m10m20.rxbw=12500;
 	config.mp3h.agcbw=12500;
 	config.mp3h.rxbw=12500;
+	config.ims100.agcbw=12500;
+	config.ims100.rxbw=12500;
 	config.udpfeed.active = 1;
 	strcpy(config.udpfeed.host, "192.168.42.20:9002");
 	config.udpfeed.ratelimit= 1;
@@ -349,6 +352,9 @@ void Sonde::setup() {
 	case STYPE_MP3H:
 		mp3h.setup( sondeList[rxtask.currentSonde].freq * 1000000);
 		break;
+	case STYPE_IMS100:
+		ims100.setup( sondeList[rxtask.currentSonde].freq * 1000000);
+		break;
 	}
 	// debug
 	int freq = (int)radio.getFrequency();
@@ -384,6 +390,9 @@ void Sonde::receive() {
 		break;
 	case STYPE_MP3H:
 		res = mp3h.receive();
+		break;
+	case STYPE_IMS100:
+		res = ims100.receive();
 		break;
 	}
 
@@ -504,6 +513,9 @@ rxloop:
 		break;
 	case STYPE_MP3H:
 		mp3h.waitRXcomplete();
+		break;
+	case STYPE_IMS100:
+		ims100.waitRXcomplete();
 		break;
 	}
 	memmove(sonde.si()->rxStat+1, sonde.si()->rxStat, 17);
