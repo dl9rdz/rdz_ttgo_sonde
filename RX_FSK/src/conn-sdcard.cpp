@@ -88,12 +88,23 @@ static bool mount_sd(bool format_if_empty) {
     return true;
   }
 
-  /* TFT on HSPI with different pins remuxes SPI2; refuse that combo. */
+  /* Sharing the SPI bus between radio and SD card is not implemented.
+   * It might also be a bad idea: a long SD card operation (card busy after a write can take
+   * > 100 ms) blocks the bus, and the radio's 64 byte FIFO is full after 53 ms at 9600 bit/s. */
+  if (sonde.config.sd.clk >= 0 && sonde.config.sd.clk == sonde.config.sx1278_sck) {
+    LOG_E(TAG, "Sharing SPI bus between radio and SD card is not implemented (sd.clk=sx1278_sck=%d); refusing SD mount\n",
+          sonde.config.sd.clk);
+    return false;
+  }
+
+  /* TFT and SD card both use HSPI (unless the TFT shares the bus with the radio, see
+   * TFTDisplay::begin()). This works only if they are wired to the same pins. */
   if (!ISOLED(sonde.config) &&
+      sonde.config.oled_scl != sonde.config.sx1278_sck &&   // TFT not on the radio's bus
       sonde.config.oled_scl >= 0 &&
       sonde.config.sd.clk >= 0 &&
       sonde.config.oled_scl != sonde.config.sd.clk) {
-    LOG_E(TAG, "SD and TFT both use SPI2 with different clocks (sd.clk=%d oled_scl=%d); refusing SD mount\n",
+    LOG_E(TAG, "SD and TFT both use HSPI, but on different pins (sd.clk=%d oled_scl=%d); refusing SD mount\n",
           sonde.config.sd.clk, sonde.config.oled_scl);
     return false;
   }
