@@ -44,6 +44,7 @@ int ShFreqImport::stringToStype(const char *type) {
     if(type[0]=='D') return STYPE_DFM;
     if(type[0]=='P') return STYPE_DFM;  // PS-15
     if(type[2]=='3') return STYPE_MP3H;  // TODO: check if '3' is correct
+    if(strncmp(type, "IMS100", 6)==0 || strncasecmp(type, "iMS-100", 7)==0) return STYPE_IMS100;
     return -1;  // iMet is not supported
 }
 

@@ -6,6 +6,7 @@ const STYPES = [
   ['D', 'DFM'],
   ['M', 'M10/M20'],
   ['3', 'MP3H'],
+  ['I', 'iMS-100'],
 ];
 
 export function mountQrg(root, ctx) {

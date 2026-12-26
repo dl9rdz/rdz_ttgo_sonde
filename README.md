@@ -1,7 +1,7 @@
 rdzTTGOsonde
 ============
 
-This a decoder for radiosonde RS41, RS92, DFM06/09/17, M10/M20, and MP3H
+This a decoder for radiosonde RS41, RS92, DFM06/09/17, M10/M20, MP3H, and Meisei iMS-100
 based on a TTGO LoRa ESP32 board.
 
 It supports OLED displays (SSD1306, SH1106) and TFT displays (ILI9225, ILI9341/9342).
@@ -39,7 +39,7 @@ Support for other radiosondes that use AFSK modulation is not feasible with the 
 In particular, decoding iMet-1/iMet-4 radiosondes is not practical (iMet-5x seems to use FSK,
 so should be feasible to implement).
 
-Adding support for LMS6 (see issue #48) and ims100 (see branch ims100) could be feasible,
+Adding support for LMS6 (see issue #48) could be feasible,
 but currently I don't have plans to do add this myself. Well-tested pull requests will of
 course be considered for inclusion :-).
 
