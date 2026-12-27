@@ -1604,6 +1604,11 @@ void setup()
   SPI.setDataMode(SPI_MODE0);
 #endif
 
+#if FEATURE_SDCARD
+  // before startupRadio(): on a shared SPI bus, the SD card must be in SPI mode before there is any radio traffic
+  connSDCard.init();
+#endif
+
   startupRadio();
 
   LOG_I(TAG, "Setup finished");
@@ -1633,9 +1638,6 @@ void setup()
   initGPS();
 #if FEATURE_APRS
   connAPRS.init();
-#endif
-#if FEATURE_SDCARD
-  connSDCard.init();
 #endif
 
   enableLocalUpdates();   // check if local updates from other servers is allowed

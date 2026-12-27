@@ -28,14 +28,14 @@ void TFTDisplay::begin() {
 	calc_gfx_offsets();
 	// On the M5, the display and the Lora chip are on the same SPI interface (VSPI default pins),
 	// we must use the same SPI bus with correct locking (see tftSpiLock()).
-	// Same for any other board with the radio wired to the display's SPI pins (same clock pin):
-	// on HSPI, the display would lose its pins when the radio calls SPI.begin() (VSPI).
-	// The bus init also must use the same miso as the sx1278 (even if we don't use miso at all for the display)
+	// Same for any other board with the radio wired to the display's SPI pins (same clock pin).
+	// The display initializes the bus, and SX1278FSK::setup() then adds the radio, so begin() must be called
+	// before that, and must use the miso of the sx1278 (even if we don't use miso at all for the display)
 	if(sonde.config.board == BOARD_M5_CORE2 || sonde.config.board == BOARD_M5_CORE_GRAY ||
 			sonde.config.oled_scl == sonde.config.sx1278_sck) {
 		LOG_D(TAG, "TFT shares SPI bus with radio, using VSPI\n");
-		bus = new Arduino_ESP32SPI( sonde.config.tft_rs, sonde.config.tft_cs,
-				sonde.config.oled_scl, sonde.config.oled_sda, sonde.config.sx1278_miso, VSPI);
+		bus = new RdzESP32SPIDMA( sonde.config.tft_rs, sonde.config.tft_cs,
+				sonde.config.oled_scl, sonde.config.oled_sda, sonde.config.sx1278_miso, VSPI, true);
 	} else if( sonde.config.sd.clk != -1 && sonde.config.oled_scl == sonde.config.sd.clk) {
 		LOG_D(TAG, "Sharing with SDcard and TFT on HSPI (IDF spi_master)\n");
 		/* spi_master based bus so SDSPI can share SPI2 between draws. Local copy of

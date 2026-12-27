@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <Arduino.h>
-#include <SPI.h>
+#include "driver/spi_master.h"
 #include "Radio.h"
 
 #ifndef inttypes_h
@@ -158,6 +158,10 @@ const uint8_t FSK_STANDBY_MODE = 0x01;
 const uint8_t FSK_TX_MODE = 0x03;
 const uint8_t FSK_RX_MODE = 0x05;
 
+// REG_PLL_HOP: bit 7 is FastHopOn, bits 6-0 are reserved and must keep their default value 0x2D
+const uint8_t PLL_HOP_OFF = 0x2D;
+const uint8_t PLL_HOP_ON = 0x80 | 0x2D;
+
 
 /******************************************************************************
  * SX1278FSK Class
@@ -242,12 +246,6 @@ public:
 	uint16_t getRawAFC() override;
 	void setRawAFC(uint16_t afc) override;
 
-	// Get the maximum current supply by the module.
-	int getMaxCurrent();
-
-	// Set the maximum current supply by the module.
-	int8_t setMaxCurrent(uint8_t rate);
-
 	// Put the module in reception mode.
 	//return '0' on success, '1' otherwise
 	uint8_t receive();
@@ -268,6 +266,9 @@ public:
 	SemaphoreHandle_t _lock = NULL;
 
 private:
+	spi_device_handle_t _spi = NULL;
+	byte transferRegister(byte address, byte data);
+
 	uint32_t _scan_lastfrf = 0xFFFFFFFF;
 
 #if 0

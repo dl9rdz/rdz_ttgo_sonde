@@ -3,13 +3,18 @@
 
 SemaphoreHandle_t radioSpiLock = xSemaphoreCreateMutex();
 SemaphoreHandle_t hspiLock = xSemaphoreCreateMutex();
+SemaphoreHandle_t sdFileLock = xSemaphoreCreateMutex();
 
 static bool sharesRadioPins(int clk) {
 	return clk >= 0 && clk == sonde.config.sx1278_sck;
 }
 
+bool sdOnRadioBus() {
+	return sharesRadioPins(sonde.config.sd.clk);
+}
+
 SemaphoreHandle_t sdSpiLock() {
-	return sharesRadioPins(sonde.config.sd.clk) ? radioSpiLock : hspiLock;
+	return sdOnRadioBus() ? sdFileLock : hspiLock;
 }
 
 SemaphoreHandle_t tftSpiLock() {

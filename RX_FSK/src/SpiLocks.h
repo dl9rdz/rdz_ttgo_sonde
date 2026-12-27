@@ -7,13 +7,20 @@
 /*
  * One mutex per SPI bus. Devices on the same pins share a mutex; the other bus does not wait.
  *
- *   radioSpiLock: VSPI (Arduino SPI): SX1278, and a TFT wired to those pins (M5 Core/Core2)
+ *   radioSpiLock: SPI3/VSPI (IDF spi_master): SX1278, and a TFT wired to those pins (M5 Core/Core2)
  *   hspiLock:     SPI2/HSPI (IDF spi_master): SD card and TFT on other boards
  *
- * sdSpiLock()/tftSpiLock() return the radio lock when that device's clock pin is the radio clock.
+ * tftSpiLock() returns the radio lock when the TFT's clock pin is the radio clock.
+ *
+ * SD card on the radio's bus: the SD code holds its lock for whole file operations, which is too long for
+ * the radio. So sdSpiLock() then is a separate lock (sdFileLock), and the bus is shared by the IDF driver,
+ * which locks it for each single SD command.
  */
 extern SemaphoreHandle_t radioSpiLock;
 extern SemaphoreHandle_t hspiLock;
+extern SemaphoreHandle_t sdFileLock;
+
+bool sdOnRadioBus();
 
 SemaphoreHandle_t sdSpiLock();
 SemaphoreHandle_t tftSpiLock();

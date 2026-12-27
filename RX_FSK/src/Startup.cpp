@@ -201,19 +201,19 @@ static void applyBoardDefaults(BoardTypes board) {
 		sonde.config.gps_txd = -1;
 		sonde.config.sx1278_ss = 27;
 		if(radioOnTftBus) {
-			LOG_I(TAG, "Radio found on TFT SPI bus, SD card slot available\n");
+			LOG_I(TAG, "Radio found on TFT SPI bus\n");
 			sonde.config.sx1278_miso = 12;
 			sonde.config.sx1278_mosi = 13;
 			sonde.config.sx1278_sck = 14;
-			sonde.config.sd.cs = 5;
-			sonde.config.sd.miso = 19;
-			sonde.config.sd.mosi = 23;
-			sonde.config.sd.clk = 18;
-		} else {  // external SPI connector (shared with SD card slot, so no SD card)
+		} else {  // external SPI connector (same bus as the SD card slot)
 			sonde.config.sx1278_miso = 19;
 			sonde.config.sx1278_mosi = 23;
 			sonde.config.sx1278_sck = 18;
 		}
+		sonde.config.sd.cs = 5;
+		sonde.config.sd.miso = 19;
+		sonde.config.sd.mosi = 23;
+		sonde.config.sd.clk = 18;
 		sonde.config.button_pin = 0;
 		sonde.config.button2_pin = -1;
 	       }

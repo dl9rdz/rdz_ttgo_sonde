@@ -65,7 +65,12 @@ static uint32_t speed_hz(void) {
   return (sonde.config.sd.speed > 0) ? (uint32_t)sonde.config.sd.speed : 4000000u;
 }
 
-/* Dedicated SPI2 bus for SD when TFT did not already initialize it. */
+/* SD card on the radio's pins: same SPI bus as the radio (SPI3), otherwise SPI2 */
+static spi_host_device_t sd_host(void) {
+  return sdOnRadioBus() ? SPI3_HOST : SPI2_HOST;
+}
+
+/* Initialize the SPI bus for SD when TFT did not already initialize it. */
 static esp_err_t ensure_sd_spi_bus(void) {
   spi_bus_config_t buscfg = {};
   buscfg.mosi_io_num = sonde.config.sd.mosi;
@@ -75,9 +80,9 @@ static esp_err_t ensure_sd_spi_bus(void) {
   buscfg.quadhd_io_num = -1;
   buscfg.max_transfer_sz = 16 * 1024;
 
-  esp_err_t err = spi_bus_initialize(SPI2_HOST, &buscfg, SPI_DMA_CH_AUTO);
+  esp_err_t err = spi_bus_initialize(sd_host(), &buscfg, SPI_DMA_CH_AUTO);
   if (err == ESP_OK || err == ESP_ERR_INVALID_STATE) {
-    /* ESP_ERR_INVALID_STATE: shared TFT (Arduino_ESP32SPIDMA) already initialized SPI2. */
+    /* ESP_ERR_INVALID_STATE: shared TFT (RdzESP32SPIDMA) already initialized the bus. */
     return ESP_OK;
   }
   return err;
@@ -88,18 +93,14 @@ static bool mount_sd(bool format_if_empty) {
     return true;
   }
 
-  /* Sharing the SPI bus between radio and SD card is not implemented.
-   * It might also be a bad idea: a long SD card operation (card busy after a write can take
-   * > 100 ms) blocks the bus, and the radio's 64 byte FIFO is full after 53 ms at 9600 bit/s. */
-  if (sonde.config.sd.clk >= 0 && sonde.config.sd.clk == sonde.config.sx1278_sck) {
-    LOG_E(TAG, "Sharing SPI bus between radio and SD card is not implemented (sd.clk=sx1278_sck=%d); refusing SD mount\n",
-          sonde.config.sd.clk);
-    return false;
-  }
+  /* Shared with the radio: the IDF driver locks the bus for each SD command, including the time the
+   * card is busy after a write. That can take > 100 ms, and the radio's 64 byte FIFO is full after
+   * 53 ms at 9600 bit/s, so a slow card can cause a lost frame. */
+  if (sdOnRadioBus()) LOG_I(TAG, "SD card shares SPI bus with radio\n");
 
   /* TFT and SD card both use HSPI (unless the TFT shares the bus with the radio, see
    * TFTDisplay::begin()). This works only if they are wired to the same pins. */
-  if (!ISOLED(sonde.config) &&
+  if (!sdOnRadioBus() && !ISOLED(sonde.config) &&
       sonde.config.oled_scl != sonde.config.sx1278_sck &&   // TFT not on the radio's bus
       sonde.config.oled_scl >= 0 &&
       sonde.config.sd.clk >= 0 &&
@@ -111,7 +112,7 @@ static bool mount_sd(bool format_if_empty) {
 
   esp_err_t err = ensure_sd_spi_bus();
   if (err != ESP_OK) {
-    LOG_E(TAG, "spi_bus_initialize(SPI2) failed: %s\n", esp_err_to_name(err));
+    LOG_E(TAG, "spi_bus_initialize failed: %s\n", esp_err_to_name(err));
     return false;
   }
 
@@ -123,11 +124,11 @@ static bool mount_sd(bool format_if_empty) {
   }
 
   sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-  host.slot = SPI2_HOST;
+  host.slot = sd_host();
   host.max_freq_khz = speed_hz() / 1000;
 
   sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
-  slot.host_id = SPI2_HOST;
+  slot.host_id = sd_host();
   slot.gpio_cs = (gpio_num_t)sonde.config.sd.cs;
   /* No wait for MISO high before each command. By default sdspi clocks out 0xFF (all CS high)
    * before every command until MISO reads nonzero twice, for up to 40 ms, and then sends the
@@ -238,8 +239,14 @@ void ConnSDCard::init() {
   if(sonde.config.sd.clk==-1)
     return;
 
+  if (sdOnRadioBus()) {
+    /* The radio is set up later (startupRadio()): deselect it, so that it does not drive MISO.
+     * Only here: later, the SPI driver controls this pin. */
+    pinMode(sonde.config.sx1278_ss, OUTPUT);
+    digitalWrite(sonde.config.sx1278_ss, HIGH);
+  }
+
   SPI_MUTEX_LOCK();
-  /* SPI2 / HSPI: SX127x uses VSPI. SD uses SPI2 (same host as shared TFT when pins match). */
   initok = mount_sd(false) ? 1 : 0;
   LOG_I(TAG, "SD card init: %s (SPI %lu Hz)\n", initok ? "OK" : "Failed", (unsigned long)speed_hz());
 

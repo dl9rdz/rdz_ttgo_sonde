@@ -127,6 +127,9 @@ const TOCHECK = [
 const ALLOWED_DUPS = [
   ['sd.mosi', 'oled_sda'],
   ['sd.clk', 'oled_scl'],
+  ['sd.miso', 'sx1278_miso'],
+  ['sd.mosi', 'sx1278_mosi'],
+  ['sd.clk', 'sx1278_sck'],
 ];
 
 function labelOf(key) {

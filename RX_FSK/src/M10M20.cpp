@@ -98,8 +98,8 @@ int M10M20::setup(float frequency, int /*type*/)
         radio.setBitrate(4800);
         // DetectorOn=1, Preamble detector size 01, preamble tol 0x0A (10)
         radio.setPreambleDetect(0x80 | 0x20 | 0x0A);
-        // Manual start RX, Enable Auto-AFC, Auto-AGC, RX Trigger (AGC+AFC)by preamble
-        radio.setRxConf(0x20 | 0x10 | 0x08 | 0x06);
+        // Enable Auto-AFC, Auto-AGC, RX Trigger (AGC+AFC)by preamble
+        radio.setRxConf(0x10 | 0x08 | 0x06);
         // Packet config 1: fixed len, no mancecer, no crc, no address filter
         // Packet config 2: packet mode, no home ctrl, no beackn, msb(packetlen)=0)
         if(radio.setPacketConfig(0x08, 0x40)!=0) {
@@ -189,7 +189,6 @@ int M10M20::setup(float frequency, int /*type*/)
 
         // enable RX
         radio.setPayloadLength(0);  // infinite for now...
-        radio.setRxConf(0x20);
 	uint16_t afc = radio.getRawAFC();
         radio.startRX();
 	delay(5);
@@ -520,6 +519,8 @@ void M10M20::processM10data(uint8_t dt)
 int M10M20::receive() {
 	unsigned long t0 = millis();
 	LOG_D(TAG, "M10M20::receive() start at %ld\n",t0);
+	unsigned long testFirst = 0, testLast = 0;	// TEST: time of first/last byte
+	int testBytes = 0;			// TEST
 #if M10M20_DUMP_RAW_AFTER_4K8
 	const bool dumpThisRx = s_dumpRawPending;
 	const unsigned long t_dump0 = t0;
@@ -542,6 +543,8 @@ int M10M20::receive() {
       		}
 		if(!(status & FIFO_EMPTY)) { // while FIFO not empty
       			byte data = radio.readFifoByte();
+			testLast = millis();	// TEST
+			if (testBytes++ == 0) testFirst = testLast;	// TEST
 #if M10M20_DUMP_RAW_AFTER_4K8
 			if (dumpThisRx && s_rawDumpLen < M10M20_RAW_DUMP_MAX) {
 				s_rawDump[s_rawDumpLen++] = data;
@@ -565,6 +568,11 @@ int M10M20::receive() {
 			delay(2);
     		}
     	}
+	// TEST: actual bit rate of the data from the radio, from first to last byte
+	// (not the whole window: data may start late if the signal does)
+	unsigned long testMs = testLast - testFirst;
+	LOG_I(TAG, "TEST: %d bytes in %lu ms = %lu bit/s, result %d\n",
+	      testBytes, testMs, testMs ? (testBytes - 1) * 8000UL / testMs : 0, retval);
 #if M10M20_DUMP_RAW_AFTER_4K8
 	if (dumpThisRx) {
 		m10m20DumpRawFifo(s_rawDump, s_rawDumpLen, millis() - t_dump0);

@@ -51,7 +51,7 @@ public:
 
 	virtual uint8_t receivePacketTimeout(uint32_t wait, uint8_t *data) = 0;
 
-	// Enter FSK RX; also clears FastHop (PLL_HOP=0)
+	// Enter FSK RX; also disables FastHop
 	virtual void startRX() = 0;
 
 	virtual uint8_t fifoStatus() = 0;
