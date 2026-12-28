@@ -291,6 +291,7 @@ domReady(function () {
   var predictor = false;
   /* Pins from last_rx.csv, plus stale (res != 0) fixes from live.json. */
   var lastRxEntries = [];
+  var lastRxPredictPending = false; /* set once last_rx.csv is loaded or known to be missing */
   var lastRxFileLoaded = false; /* lt_*.csv tracks only exist when last_rx.csv does */
   var lastRxShown = {}; /* ser -> true/false, default true */
   var LASTRX_PIN_STYLE = { radius: 7, color: '#888', fillColor: '#bbb', fillOpacity: 0.85, weight: 2 };
@@ -1721,6 +1722,7 @@ domReady(function () {
     if (lastRxShown[ser] === undefined) lastRxShown[ser] = true;
     renderLastRxList();
     syncLastRxMarkers();
+    predictNewestLastRx();
   }
 
   /* Newest pin by sonde time; none once something was received live on this page. */
@@ -1733,13 +1735,16 @@ domReady(function () {
     return best ? best.ser : null;
   }
 
-  /* One prediction from the newest last_rx row, only while this page has no live fix. */
+  /* One prediction from the newest pin, only while this page has no live fix.
+   * Not for pins older than 7 days: predictors have no wind data for those. */
   function predictNewestLastRx() {
+    if (!lastRxPredictPending) return;
     var ser = newestLastRxSer();
     if (!ser) return;
     var e = null;
     lastRxEntries.forEach(function(row) { if (row.ser === ser) e = row; });
-    if (!e) return;
+    if (!e || e.time < Date.now() / 1000 - 7 * 86400) return;
+    lastRxPredictPending = false;
     get_predict({
       id: e.ser,
       lat: e.lat,
@@ -1951,12 +1956,15 @@ function loadLastRx() {
         });
         renderLastRxList();
         syncLastRxMarkers();
+        lastRxPredictPending = true;
         predictNewestLastRx();
       })
       .catch(function () {
         /* No last_rx.csv (e.g. hist.mode=0): keep pins already added from live.json. */
         renderLastRxList();
         syncLastRxMarkers();
+        lastRxPredictPending = true;
+        predictNewestLastRx();
     });
   }
 
