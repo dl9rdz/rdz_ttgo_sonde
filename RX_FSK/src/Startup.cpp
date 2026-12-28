@@ -140,7 +140,7 @@ static void applyBoardDefaults(BoardTypes board) {
 		sonde.config.led_pout = 2;	
 		LOG_W(TAG, "WARNING: v1 boards with 26 MHz crystal are NOT supported any more!\n");
 		// Note: binary image compiled for other boards (40 MHz crystal) will no longer work for v1 board (26 MHz crystal)
-		// -- serial speed is wrong (staring arduino-idf 3.0.4), and WiFi also is partially broken.
+		// -- serial speed is wrong (staring arduino-idf 3.0.4), and Wi-Fi also is partially broken.
 		// So if using that old board, you need to recompile specifically for the 26 MHz.
 		break;
 	case BOARD_CYD_E32R28T:

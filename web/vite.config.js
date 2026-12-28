@@ -27,17 +27,11 @@ const PROXY_PATHS = [
   '/config.html',
   '/config.json',
   '/file',
-  '/files.json',
-  '/sd',
-  '/sdrm.html',
-  /* GET login/upd/sdfiles + livemap.* / style.css are served locally (see littlefsStaticDev). */
+  /* The standalone pages and livemap.js are served locally (see littlefsStaticDev). */
   '/login.html',
   '/logout',
   '/update.html',
   '/update.json',
-  '/edit.html',
-  '/cfg.js',
-  '/rdz.js',
   '/sha256.min.js',
 ];
 
@@ -87,17 +81,13 @@ function classicScript() {
 
 /**
  * Serve LittleFS-backed static pages from the repo in dev (no uploadfs needed).
- * - web/: login, upd, sdfiles (rewrite hashed app*.css → /src/style.css)
- * - RX_FSK/data/: livemap.html / livemap.js / style.css
+ * - web/: login, upd, files, edit, livemap (rewrite app.css → /src/style.css)
+ * - web/src/livemap.js, unminified
+ * - RX_FSK/data/: images and JSON
  * POST /login.html still reaches the device via proxy.
  */
 function littlefsStaticDev() {
-  const webPages = new Set(['/login.html', '/upd.html', '/sdfiles.html']);
-  const dataFiles = new Map([
-    ['/livemap.html', 'text/html; charset=utf-8'],
-    ['/livemap.js', 'text/javascript; charset=utf-8'],
-    ['/style.css', 'text/css; charset=utf-8'],
-  ]);
+  const webPages = new Set(['/login.html', '/upd.html', '/files.html', '/edit.html', '/livemap.html']);
   const assetTypes = {
     '.png': 'image/png',
     '.svg': 'image/svg+xml',
@@ -109,7 +99,10 @@ function littlefsStaticDev() {
     name: 'littlefs-static-dev',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const urlPath = (req.url || '').split('?')[0];
+        let urlPath = (req.url || '').split('?')[0];
+        if (/^\/files(\/|$)/.test(urlPath)) {
+          urlPath = '/files.html';
+        }
         if (req.url && /^\/app(?:\.[a-zA-Z0-9_-]+)?\.css(?:\?.*)?$/.test(req.url)) {
           req.url = '/src/style.css';
           next();
@@ -130,15 +123,10 @@ function littlefsStaticDev() {
           res.end(html);
           return;
         }
-        if (req.method === 'GET' && dataFiles.has(urlPath)) {
-          const file = path.join(dataRoot, urlPath.slice(1));
-          if (!fs.existsSync(file)) {
-            next();
-            return;
-          }
-          res.setHeader('Content-Type', dataFiles.get(urlPath));
+        if (req.method === 'GET' && urlPath === '/livemap.js') {
+          res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
           res.setHeader('Cache-Control', 'no-store');
-          fs.createReadStream(file).pipe(res);
+          fs.createReadStream(path.join(__dirname, 'src/livemap.js')).pipe(res);
           return;
         }
         if (req.method === 'GET' && urlPath.startsWith('/') && !urlPath.slice(1).includes('/')) {

@@ -1,3 +1,5 @@
+@import "./livemap.css";
+
 :root {
   color-scheme: light dark;
   --bg: #f4f5f7;
@@ -47,7 +49,8 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-* { box-sizing: border-box; }
+/* :where() adds no specificity. The map page (Leaflet) must not get these element defaults. */
+:where(html:not(.livemap-page)) * { box-sizing: border-box; }
 
 html, body {
   height: 100%;
@@ -130,6 +133,23 @@ body {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--text);
 }
+
+/* Name of the current page, next to the phone menu button. */
+.nav-title {
+  display: none;
+  font-weight: 600;
+}
+
+.nav-auth {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 0.9rem;
+}
+
+.nav-user { color: var(--muted); }
 
 .statusbar {
   display: flex;
@@ -215,11 +235,6 @@ p { margin: 0.4rem 0; color: var(--muted); }
   margin-bottom: 0.75rem;
 }
 
-.card-title {
-  font-weight: 650;
-  margin-bottom: 0.35rem;
-}
-
 .muted { color: var(--muted); }
 .text { color: var(--text); }
 .ok { color: var(--ok); }
@@ -275,7 +290,10 @@ button.danger {
 
 button:disabled { opacity: 0.5; cursor: default; }
 
-input[type="text"], input[type="password"], select, textarea {
+:where(html:not(.livemap-page)) input[type="text"],
+:where(html:not(.livemap-page)) input[type="password"],
+:where(html:not(.livemap-page)) select,
+:where(html:not(.livemap-page)) textarea {
   font: inherit;
   font-size: 16px;
   width: 100%;
@@ -287,7 +305,7 @@ input[type="text"], input[type="password"], select, textarea {
   color: var(--text);
 }
 
-label {
+:where(html:not(.livemap-page)) label {
   display: block;
   font-size: 0.9rem;
   color: var(--muted);
@@ -364,6 +382,8 @@ table.form td.act { text-align: center; width: 3.5rem; }
   align-items: baseline;
   gap: 0.5rem;
 }
+
+.status-heading .linkish { font-size: 0.9rem; }
 
 button.linkish {
   background: none;
@@ -465,7 +485,7 @@ button.linkish:hover { text-decoration: underline; }
   border-bottom: 1px solid var(--border);
   background: var(--bg-elev);
 }
-.modal-head h2 {
+.modal-head h1 {
   margin: 0;
   flex: 1;
   min-width: 0;
@@ -677,6 +697,25 @@ button.linkish:hover { text-decoration: underline; }
   max-width: 90vw;
 }
 
+/* config.js: one symbol of the APRS sprite image */
+.aprs-sym {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  vertical-align: middle;
+}
+#aprs-picker img { max-width: 100%; background: #fff; cursor: pointer; }
+
+/* edit.html */
+.editor {
+  flex: 1;
+  margin: 0.5rem;
+  width: auto;
+  resize: none;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+}
+
 /* Installed / fullscreen: the page draws under the home indicator.
    Extend the dark bar into that area and keep its contents above it. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
@@ -694,11 +733,19 @@ button.linkish:hover { text-decoration: underline; }
     flex-wrap: wrap;
   }
   .nav-toggle { display: inline-flex; align-items: center; justify-content: center; }
+  .nav-title { display: block; }
+  /* flex-basis 100% puts the open menu on its own row, the toggle stays in place. */
   .nav-items {
     display: none;
-    flex-direction: column;
-    width: 100%;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+    flex-basis: 100%;
+    order: 1;
+    padding: 0.25rem 0 0.15rem;
   }
-  .nav.open .nav-items { display: flex; }
-  .nav-item { width: 100%; text-align: left; border-radius: var(--radius); }
+  .nav.open .nav-items { display: grid; }
+  .nav-items .nav-item {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
 }

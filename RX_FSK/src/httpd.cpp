@@ -46,6 +46,9 @@ extern const char *localUpdates;
 /* Same bus as the SD card (and the TFT, when they share pins). */
 #define SPI_MUTEX_LOCK() SPI_BUS_LOCK(sdSpiLock())
 #define SPI_MUTEX_UNLOCK() SPI_BUS_UNLOCK(sdSpiLock())
+#else
+#define SPI_MUTEX_LOCK()
+#define SPI_MUTEX_UNLOCK()
 #endif
 
 void httpd_set_template_cb(httpd_template_cb cb)
@@ -131,6 +134,7 @@ static void notify_after_write(const char *basename)
 
 /* Forward declaration, definition is further below: check if current user has required authorization */
 static bool require_auth(httpd_req_t *req, int level);
+static bool require_auth_page(httpd_req_t *req, int level, const char *next);
 
 static const char *content_type_for_path(const char *path)
 {
@@ -177,7 +181,7 @@ static const char *content_type_for_basename(const char *name)
 	return "text/plain; charset=utf-8";
 }
 
-/* Password-bearing LittleFS files: GET /file/* and GET /sd/.int/* require auth for these only. */
+/* Password-bearing LittleFS files: GET /file/* requires auth for these only. */
 static bool file_get_requires_auth(const char *basename)
 {
 	return strcasecmp(basename, "config.txt") == 0 ||
@@ -857,20 +861,6 @@ static esp_err_t write_multipart_to_lfs(httpd_req_t *req, char *basename_inout, 
 	return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "empty multipart");
 }
 
-static esp_err_t file_get(httpd_req_t *req)
-{
-	char name[72];
-	if (!basename_from_file_uri(req, name, sizeof(name))) {
-		return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid path");
-	}
-	if (file_get_requires_auth(name) && !require_auth(req, PERM_ADMIN)) {
-		return ESP_OK;
-	}
-	char path[80];
-	lfs_path_for(name, path, sizeof(path));
-	return send_lfs(req, path, content_type_for_basename(name), nullptr, false);
-}
-
 static esp_err_t file_put(httpd_req_t *req)
 {
 	if (!require_auth(req, PERM_ADMIN)) {
@@ -928,7 +918,7 @@ static esp_err_t file_post_root(httpd_req_t *req)
 
 static esp_err_t edit_html_get(httpd_req_t *req)
 {
-	if (!require_auth(req, PERM_ADMIN)) {
+	if (!require_auth_page(req, PERM_ADMIN, req->uri)) {
 		return ESP_OK;
 	}
 	/* IDF: static shell; JS fetches/saves via GET/PUT /file/* (no POST /edit.html). */
@@ -1000,22 +990,53 @@ static bool session_from_cookie_hdr(httpd_req_t *req, char *out, size_t out_cap)
 	return i > 0;
 }
 
-/** Legacy isAuthenticated: defaultUserLevel or SESSION cookie >= level. */
-static bool require_auth(httpd_req_t *req, int level)
+/** Permission level of this request: SESSION cookie or defaultUserLevel, whichever is higher.
+ *  Prolongs the session, so do not call it for polled URLs. */
+static int auth_level(httpd_req_t *req)
 {
-	if ((int)defaultUserLevel >= level) {
-		return true;
-	}
+	int level = defaultUserLevel;
 	char session[COOKIE_SIZE];
 	if (session_from_cookie_hdr(req, session, sizeof(session))) {
 		int ulvl = getCookieAuthLevel(session);
-		if (ulvl >= level) {
-			return true;
+		if (ulvl > level) {
+			level = ulvl;
 		}
+	}
+	return level;
+}
+
+static bool require_auth(httpd_req_t *req, int level)
+{
+	if (auth_level(req) >= level) {
+		return true;
 	}
 	httpd_resp_set_status(req, "401 Unauthorized");
 	httpd_resp_set_type(req, "text/plain");
 	httpd_resp_send(req, "Permission denied", HTTPD_RESP_USE_STRLEN);
+	return false;
+}
+
+/** require_auth for pages opened directly in the browser: instead of a bare 401, redirect
+ *  to the login page, which returns to 'next' (path and query) after the login. */
+static bool require_auth_page(httpd_req_t *req, int level, const char *next)
+{
+	if (auth_level(req) >= level) {
+		return true;
+	}
+	char loc[320] = "/login.html?next=";
+	size_t o = strlen(loc);
+	for (const char *p = next; *p != '\0' && o + 4 <= sizeof(loc); p++) {
+		unsigned char c = (unsigned char)*p;
+		if (isalnum(c) || strchr("/.-_", c) != nullptr) {
+			loc[o++] = (char)c;
+		} else {
+			o += snprintf(loc + o, sizeof(loc) - o, "%%%02X", c);
+		}
+	}
+	loc[o] = '\0';
+	httpd_resp_set_status(req, "302 Found");
+	httpd_resp_set_hdr(req, "Location", loc);
+	httpd_resp_send(req, nullptr, 0);
 	return false;
 }
 
@@ -1109,129 +1130,35 @@ static esp_err_t login_html_post(httpd_req_t *req)
 			       HTTPD_RESP_USE_STRLEN);
 }
 
-#if FEATURE_SDCARD
+/* ---- /file/<path>: files on LittleFS, and on the SD card below /file/sd/ ---- */
 
 #define FILES_JSON_MAX_SIZE 4096
 #define FILES_JSON_MAX_ENTRY 192  /* escaped name (<=127) + fields */
 
-static const char *sd_content_type(const char *path)
+/* Map /file/<path> to a VFS path: sd/... is the SD card, everything else LittleFS (no subfolders there).
+ * A trailing '/' means a folder. */
+static bool vfs_from_file_uri(httpd_req_t *req, char *out, size_t out_cap)
 {
-	size_t n = strlen(path);
-	if (n >= 4 && strcasecmp(path + n - 4, ".csv") == 0) {
-		return "text/plain; charset=utf-8";
-	}
-	if (n >= 4 && strcasecmp(path + n - 4, ".txt") == 0) {
-		return "text/plain; charset=utf-8";
-	}
-	if (n >= 5 && strcasecmp(path + n - 5, ".json") == 0) {
-		return "application/json";
-	}
-	if (n >= 4 && strcasecmp(path + n - 4, ".log") == 0) {
-		return "text/plain; charset=utf-8";
-	}
-	if (n >= 5 && strcasecmp(path + n - 5, ".html") == 0) {
-		return "text/html; charset=utf-8";
-	}
-	return "application/octet-stream";
-}
-
-/* Map /sd/<rel> to a VFS path. .int/<name> is LittleFS; everything else is the SD card. */
-static bool vfs_from_sd_uri(httpd_req_t *req, char *out, size_t out_cap)
-{
-	const char *uri = req->uri;
-	if (uri == nullptr || strncmp(uri, "/sd/", 4) != 0) {
+	const char *rest = req->uri + strlen("/file/");
+	char path[96];
+	if (!url_decode(rest, strcspn(rest, "?"), path, sizeof(path)) || !rel_path_ok(path)) {
 		return false;
 	}
-	const char *rest = uri + 4;
-	size_t n = 0;
-	while (rest[n] != '\0' && rest[n] != '?') {
-		n++;
-	}
-	char decoded[96];
-	if (!url_decode(rest, n, decoded, sizeof(decoded))) {
-		return false;
-	}
-	if (decoded[0] == '\0' || decoded[strlen(decoded) - 1] == '/') {
-		return false;
-	}
-	if (!rel_path_ok(decoded)) {
-		return false;
-	}
-	/* .int is the virtual LittleFS root used by sdfiles.html, not an SD directory. */
 	int w;
-	if (strncmp(decoded, ".int/", 5) == 0) {
-		if (decoded[5] == '\0') {
-			return false;
-		}
-		w = snprintf(out, out_cap, "/littlefs/%s", decoded + 5);
+	if (strncmp(path, "sd/", 3) == 0) {
+		w = snprintf(out, out_cap, "/%s", path);
+	} else if (path[0] == '\0' || basename_ok(path)) {
+		w = snprintf(out, out_cap, "/littlefs/%s", path);
 	} else {
-		w = snprintf(out, out_cap, "/sd/%s", decoded);
+		return false;
 	}
 	return w > 0 && (size_t)w < out_cap;
 }
 
-static bool delete_sd_dir_recursive(const char *vfs_path)
+/* File name if vfs is on LittleFS, otherwise nullptr. */
+static const char *lfs_basename(const char *vfs)
 {
-	DIR *d;
-	SPI_MUTEX_LOCK();
-	d = opendir(vfs_path);
-	SPI_MUTEX_UNLOCK();
-	if (d == nullptr) {
-		return false;
-	}
-
-	struct dirent *e;
-	for (;;) {
-		char child[160];
-		struct stat st;
-		int is_dir = 0;
-		int got = 0;
-
-		SPI_MUTEX_LOCK();
-		e = readdir(d);
-		if (e == nullptr) {
-			closedir(d);
-			SPI_MUTEX_UNLOCK();
-			break;
-		}
-		if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
-			SPI_MUTEX_UNLOCK();
-			continue;
-		}
-		snprintf(child, sizeof(child), "%s/%s", vfs_path, e->d_name);
-		if (stat(child, &st) == 0) {
-			is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
-			got = 1;
-		}
-		SPI_MUTEX_UNLOCK();
-
-		if (!got) {
-			continue;
-		}
-		if (is_dir) {
-			if (!delete_sd_dir_recursive(child)) {
-				SPI_MUTEX_LOCK();
-				closedir(d);
-				SPI_MUTEX_UNLOCK();
-				return false;
-			}
-		} else {
-			SPI_MUTEX_LOCK();
-			int rc = unlink(child);
-			SPI_MUTEX_UNLOCK();
-			if (rc != 0) {
-				SPI_MUTEX_LOCK();
-				closedir(d);
-				SPI_MUTEX_UNLOCK();
-				return false;
-			}
-		}
-	}
-
-	SPI_MUTEX_LOCK();
-	int rc = rmdir(vfs_path);
-	SPI_MUTEX_UNLOCK();
-	return rc == 0;
+	return strncmp(vfs, "/littlefs/", 10) == 0 ? vfs + 10 : nullptr;
 }
 
 static esp_err_t files_json_flush(httpd_req_t *req, char *chunk, size_t *chunk_len)
@@ -1244,62 +1171,37 @@ static esp_err_t files_json_flush(httpd_req_t *req, char *chunk, size_t *chunk_l
 	return err;
 }
 
-static esp_err_t files_json_get(httpd_req_t *req)
+/* JSON list of the folder 'subdir' (VFS path ending in '/'). LittleFS is the root, the SD card its folder sd/.
+ * Public: names are not secret, reading the secret files needs admin.
+ * noinline: this and send_file have a 4 KiB buffer each, the httpd stack is 8 KiB. */
+static esp_err_t __attribute__((noinline)) send_dir_list(httpd_req_t *req, const char *subdir)
 {
-	char dir_param[64];
-	char subdir[96];
-	/* Stack fill buffer -- same size/pattern as sd_file_get (httpd stack is 8 KiB). */
 	char chunk[FILES_JSON_MAX_SIZE];
 	size_t chunk_len = 0;
 	bool first = true;
-
-	dir_param[0] = '\0';
-	if (query_get(req, "dir", dir_param, sizeof(dir_param))) {
-		char decoded[64];
-		if (!url_decode(dir_param, strlen(dir_param), decoded, sizeof(decoded))) {
-			httpd_resp_set_type(req, "application/json");
-			return httpd_resp_send(req, "[]", 2);
-		}
-		if (!rel_path_ok(decoded) || strlen(decoded) > 32) {
-			httpd_resp_set_status(req, "400 Bad Request");
-			httpd_resp_set_type(req, "application/json");
-			return httpd_resp_send(req, "[]", 2);
-		}
-		/* .int listing is public: names are not secret, reading the secret files needs admin. */
-		if (strcmp(decoded, ".int") == 0) {
-			strncpy(subdir, "/littlefs/", sizeof(subdir) - 1);
-			subdir[sizeof(subdir) - 1] = '\0';
-		} else {
-			snprintf(subdir, sizeof(subdir), "/sd/%s/", decoded);
-		}
-	} else {
-		strncpy(subdir, "/sd/", sizeof(subdir) - 1);
-		subdir[sizeof(subdir) - 1] = '\0';
-	}
-
-	/* ttgoconfig pages with start=; we stream the full dir on start=0.
-	 * start>0 -> empty page so the client loop terminates. */
-	char start_buf[12];
-	if (query_get(req, "start", start_buf, sizeof(start_buf))) {
-		int start = atoi(start_buf);
-		if (start > 0) {
-			httpd_resp_set_type(req, "application/json");
-			return httpd_resp_send(req, "[]", 2);
-		}
-	}
 
 	DIR *dir = nullptr;
 	SPI_MUTEX_LOCK();
 	dir = opendir(subdir);
 	SPI_MUTEX_UNLOCK();
 	if (dir == nullptr) {
-		httpd_resp_set_status(req, "500 Internal Server Error");
-		httpd_resp_set_type(req, "application/json");
-		return httpd_resp_send(req, "[]", 2);
+		return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
 	}
 
 	httpd_resp_set_type(req, "application/json");
 	chunk[chunk_len++] = '[';
+#if FEATURE_SDCARD
+	if (strcmp(subdir, "/littlefs/") == 0) {
+		struct stat sd;
+		SPI_MUTEX_LOCK();
+		bool mounted = stat("/sd", &sd) == 0;
+		SPI_MUTEX_UNLOCK();
+		if (mounted) {
+			chunk_len += snprintf(chunk + chunk_len, sizeof(chunk) - chunk_len, "{\"name\":\"sd\",\"dir\":1}");
+			first = false;
+		}
+	}
+#endif
 
 	for (;;) {
 		char d_name_copy[64];
@@ -1384,19 +1286,8 @@ static esp_err_t files_json_get(httpd_req_t *req)
 	return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
-static esp_err_t sd_file_get(httpd_req_t *req)
+static esp_err_t __attribute__((noinline)) send_file(httpd_req_t *req, const char *vfs)
 {
-	char vfs[96];
-	if (!vfs_from_sd_uri(req, vfs, sizeof(vfs))) {
-		return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid path");
-	}
-	/* .int/<name> maps to LittleFS: same rule as GET /file/* (only the secret files need admin).
-	 * vfs never ends in '/', so the basename is non-empty. */
-	if (strncmp(vfs, "/littlefs/", 10) == 0 &&
-	    file_get_requires_auth(strrchr(vfs, '/') + 1) && !require_auth(req, PERM_ADMIN)) {
-		return ESP_OK;
-	}
-
 	SPI_MUTEX_LOCK();
 	FILE *f = fopen(vfs, "rb");
 	SPI_MUTEX_UNLOCK();
@@ -1404,7 +1295,7 @@ static esp_err_t sd_file_get(httpd_req_t *req)
 		return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
 	}
 
-	httpd_resp_set_type(req, sd_content_type(vfs));
+	httpd_resp_set_type(req, content_type_for_basename(vfs));
 	/* 4 KiB matches gsnext-rdz SD_STREAM_CHUNK -- fewer SPI/TCP round-trips than 512. */
 	char buf[4096];
 	for (;;) {
@@ -1428,92 +1319,128 @@ static esp_err_t sd_file_get(httpd_req_t *req)
 	return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
-/* POST /sdrm.html?file=<path>: POST (not GET) so that a link or <img> cannot delete files. */
-static esp_err_t sdrm_html_post(httpd_req_t *req)
+static esp_err_t file_get(httpd_req_t *req)
+{
+	char vfs[112];
+	if (!vfs_from_file_uri(req, vfs, sizeof(vfs))) {
+		return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid path");
+	}
+	if (vfs[strlen(vfs) - 1] == '/') {
+		return send_dir_list(req, vfs);
+	}
+	const char *lfs_name = lfs_basename(vfs);
+	if (lfs_name && file_get_requires_auth(lfs_name) && !require_auth(req, PERM_ADMIN)) {
+		return ESP_OK;
+	}
+	return send_file(req, vfs);
+}
+
+static bool delete_dir_recursive(const char *vfs_path)
+{
+	DIR *d;
+	SPI_MUTEX_LOCK();
+	d = opendir(vfs_path);
+	SPI_MUTEX_UNLOCK();
+	if (d == nullptr) {
+		return false;
+	}
+
+	struct dirent *e;
+	for (;;) {
+		char child[160];
+		struct stat st;
+		int is_dir = 0;
+		int got = 0;
+
+		SPI_MUTEX_LOCK();
+		e = readdir(d);
+		if (e == nullptr) {
+			closedir(d);
+			SPI_MUTEX_UNLOCK();
+			break;
+		}
+		if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) {
+			SPI_MUTEX_UNLOCK();
+			continue;
+		}
+		snprintf(child, sizeof(child), "%s/%s", vfs_path, e->d_name);
+		if (stat(child, &st) == 0) {
+			is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
+			got = 1;
+		}
+		SPI_MUTEX_UNLOCK();
+
+		if (!got) {
+			continue;
+		}
+		if (is_dir) {
+			if (!delete_dir_recursive(child)) {
+				SPI_MUTEX_LOCK();
+				closedir(d);
+				SPI_MUTEX_UNLOCK();
+				return false;
+			}
+		} else {
+			SPI_MUTEX_LOCK();
+			int rc = unlink(child);
+			SPI_MUTEX_UNLOCK();
+			if (rc != 0) {
+				SPI_MUTEX_LOCK();
+				closedir(d);
+				SPI_MUTEX_UNLOCK();
+				return false;
+			}
+		}
+	}
+
+	SPI_MUTEX_LOCK();
+	int rc = rmdir(vfs_path);
+	SPI_MUTEX_UNLOCK();
+	return rc == 0;
+}
+
+/* DELETE /file/<path>: file or folder on the SD card; on LittleFS only last_rx.csv / lt_*.csv. */
+static esp_err_t file_delete(httpd_req_t *req)
 {
 	if (!require_auth(req, PERM_ADMIN)) {
 		return ESP_OK;
 	}
-	char raw[96];
-	char decoded[96];
 	char vfs[112];
-
-	if (!query_get(req, "file", raw, sizeof(raw))) {
-		return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "not found");
+	if (!vfs_from_file_uri(req, vfs, sizeof(vfs)) || vfs[strlen(vfs) - 1] == '/') {
+		return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "invalid path");
 	}
-	if (!url_decode(raw, strlen(raw), decoded, sizeof(decoded))) {
-		httpd_resp_set_type(req, "text/html");
-		return httpd_resp_send(req, "<html><body>invalid path</body></html>",
-				       HTTPD_RESP_USE_STRLEN);
+	const char *lfs_name = lfs_basename(vfs);
+	if (lfs_name && !sondeHistIsManagedFile(lfs_name)) {
+		return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "forbidden");
 	}
-	/* Trim leading slashes */
-	const char *rel = decoded;
-	while (*rel == '/') {
-		rel++;
-	}
-	if (rel[0] == '\0' || !rel_path_ok(rel)) {
-		httpd_resp_set_status(req, "400 Bad Request");
-		httpd_resp_set_type(req, "text/html");
-		return httpd_resp_send(req, "<html><body>invalid path</body></html>",
-				       HTTPD_RESP_USE_STRLEN);
-	}
-	/* Allow deleting only hist-managed LittleFS files (last_rx.csv / lt_*.csv). */
-	if (strcmp(rel, ".int") == 0 || strncmp(rel, ".int/", 5) == 0) {
-		const char *base = (strncmp(rel, ".int/", 5) == 0) ? rel + 5 : nullptr;
-		if (!base || strchr(base, '/') != nullptr || !sondeHistIsManagedFile(base)) {
-			httpd_resp_set_status(req, "403 Forbidden");
-			httpd_resp_set_type(req, "text/html");
-			return httpd_resp_send(req, "<html><body>refusing to delete internal storage</body></html>",
-					       HTTPD_RESP_USE_STRLEN);
-		}
-		char lfs[80];
-		snprintf(lfs, sizeof(lfs), "/%s", base);
-		bool removed = LittleFS.exists(lfs) && LittleFS.remove(lfs);
-		httpd_resp_set_type(req, "text/html");
-		if (removed) {
-			return httpd_resp_send(req, "<html><body>ok</body></html>", HTTPD_RESP_USE_STRLEN);
-		}
-		return httpd_resp_send(req, "<html><body>not found</body></html>", HTTPD_RESP_USE_STRLEN);
-	}
-
-	snprintf(vfs, sizeof(vfs), "/sd/%s", rel);
 
 	struct stat st;
 	SPI_MUTEX_LOCK();
-	int st_rc = stat(vfs, &st);
+	bool found = stat(vfs, &st) == 0;
 	SPI_MUTEX_UNLOCK();
-	if (st_rc != 0) {
-		httpd_resp_set_type(req, "text/html");
-		return httpd_resp_send(req, "<html><body>not found</body></html>",
-				       HTTPD_RESP_USE_STRLEN);
+	if (!found) {
+		return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
 	}
 
 	bool ok;
 	if (S_ISDIR(st.st_mode)) {
-		ok = delete_sd_dir_recursive(vfs);
-		httpd_resp_set_type(req, "text/html");
-		if (ok) {
-			return httpd_resp_send(req, "<html><body>ok</body></html>",
-					       HTTPD_RESP_USE_STRLEN);
-		}
-		httpd_resp_set_status(req, "500 Internal Server Error");
-		return httpd_resp_send(req, "<html><body>failed to delete folder</body></html>",
-				       HTTPD_RESP_USE_STRLEN);
+		ok = delete_dir_recursive(vfs);
+	} else {
+		SPI_MUTEX_LOCK();
+		ok = unlink(vfs) == 0;
+		SPI_MUTEX_UNLOCK();
 	}
-
-	SPI_MUTEX_LOCK();
-	ok = (unlink(vfs) == 0);
-	SPI_MUTEX_UNLOCK();
-	httpd_resp_set_type(req, "text/html");
-	if (ok) {
-		return httpd_resp_send(req, "<html><body>ok</body></html>", HTTPD_RESP_USE_STRLEN);
+	if (!ok) {
+		return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "delete failed");
 	}
-	httpd_resp_set_status(req, "404 Not Found");
-	return httpd_resp_send(req, "<html><body>failed to delete</body></html>",
-			       HTTPD_RESP_USE_STRLEN);
+	return send_no_content(req);
 }
 
-#endif /* FEATURE_SDCARD */
+/* The page gets the folder from its URL: /files/ is LittleFS, /files/sd/2612/ a folder on the SD card. */
+static esp_err_t files_html_get(httpd_req_t *req)
+{
+	return send_lfs(req, "/files.html", "text/html; charset=utf-8", nullptr, false);
+}
 
 static esp_err_t status_txt_get(httpd_req_t *req)
 {
@@ -1541,7 +1468,7 @@ static esp_err_t livemap_html_get(httpd_req_t *req)
 
 static esp_err_t upd_html_get(httpd_req_t *req)
 {
-	if (!require_auth(req, PERM_ADMIN)) {
+	if (!require_auth_page(req, PERM_ADMIN, "/upd.html")) {
 		return ESP_OK;
 	}
 	return send_lfs(req, "/upd.html", "text/html", "no-cache", false);
@@ -1551,16 +1478,10 @@ static esp_err_t upd_html_get(httpd_req_t *req)
 extern const char *createDecoderJson(bool use_since, uint32_t since);
 extern const char *createLiveJson(void);
 extern const char *getQRGAsJson(void);
-extern const char *createQRGForm(void);
 extern Conn *connectors[];
-extern const char *createWIFIForm(void);
-extern const char *createConfigForm(void);
 extern const char *createConfigJson(void);
-extern const char *createControlForm(void);
 extern const char *httpdHandleQRGPost(void);
-extern const char *httpdHandleWIFIPost(void);
 extern const char *httpdHandleConfigPost(void);
-extern const char *httpdHandleControlPost(void);
 extern const char *httpdGetWifiAsJson(void);
 extern const char *httpdHandleWifiJsonPut(const char *body);
 extern const char *httpdHandleControlJson(const char *body);
@@ -1650,7 +1571,8 @@ static int format_meta_fields(char *buf, size_t cap)
 			board_esc, lat, lon, eph_esc, local_esc, httpdGetControlActionsJson());
 }
 
-/* Light endpoint for Home / login (no connector HTML). */
+/* Light endpoint, loaded once per page (no connector HTML). Only here, not in the polled
+ * /status.json: "level", the permission level of the current user (see auth_level). */
 static esp_err_t meta_json_get(httpd_req_t *req)
 {
 	char fields[700];
@@ -1659,7 +1581,9 @@ static esp_err_t meta_json_get(httpd_req_t *req)
 		return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "meta");
 	}
 	char body[768];
-	snprintf(body, sizeof(body), "{%s}", fields);
+	snprintf(body, sizeof(body), "{%s,\"level\":%d}", fields, auth_level(req));
+	maybe_clear_stale_session(req);
+	httpd_resp_set_hdr(req, "Cache-Control", "no-store");
 	return send_cstr(req, "application/json", body);
 }
 
@@ -1798,13 +1722,13 @@ static esp_err_t recv_post_body(httpd_req_t *req, char *buf, size_t cap)
 
 extern char message[]; /* sketch HTML/POST scratch (RX_FSK.ino) */
 
-static esp_err_t editor_post(httpd_req_t *req, const char *(*apply)(void),
-			     const char *(*form)(void), bool need_auth)
+/* Save handler of the QRG and Config pages: url-encoded form body, short text reply. */
+static esp_err_t form_post(httpd_req_t *req, const char *(*apply)(void))
 {
-	if (need_auth && !require_auth(req, PERM_ADMIN)) {
+	if (!require_auth(req, PERM_ADMIN)) {
 		return ESP_OK;
 	}
-	/* Reuse sketch `message[]` for URL-encoded body; create*Form() overwrites after apply. */
+	/* Reuse sketch `message[]` for the URL-encoded body. */
 	const size_t cap = 10240 * 3 - 2048;
 	esp_err_t err = recv_post_body(req, message, cap);
 	if (err != ESP_OK) {
@@ -1812,39 +1736,12 @@ static esp_err_t editor_post(httpd_req_t *req, const char *(*apply)(void),
 	}
 	formParseUrlencodedMutable(message);
 	(void)apply();
-	return send_cstr(req, "text/html", form());
-}
-
-static esp_err_t qrg_html_get(httpd_req_t *req)
-{
-	/* Legacy: GET is open; POST requires auth. */
-	return send_cstr(req, "text/html", createQRGForm());
+	return send_cstr(req, "text/plain", "OK");
 }
 
 static esp_err_t qrg_html_post(httpd_req_t *req)
 {
-	return editor_post(req, httpdHandleQRGPost, createQRGForm, true);
-}
-
-static esp_err_t wifi_html_get(httpd_req_t *req)
-{
-	if (!require_auth(req, PERM_ADMIN)) {
-		return ESP_OK;
-	}
-	return send_cstr(req, "text/html", createWIFIForm());
-}
-
-static esp_err_t wifi_html_post(httpd_req_t *req)
-{
-	return editor_post(req, httpdHandleWIFIPost, createWIFIForm, true);
-}
-
-static esp_err_t config_html_get(httpd_req_t *req)
-{
-	if (!require_auth(req, PERM_ADMIN)) {
-		return ESP_OK;
-	}
-	return send_cstr(req, "text/html", createConfigForm());
+	return form_post(req, httpdHandleQRGPost);
 }
 
 static esp_err_t config_json_get(httpd_req_t *req)
@@ -1857,27 +1754,20 @@ static esp_err_t config_json_get(httpd_req_t *req)
 
 static esp_err_t config_html_post(httpd_req_t *req)
 {
-	return editor_post(req, httpdHandleConfigPost, createConfigForm, true);
+	return form_post(req, httpdHandleConfigPost);
 }
 
-static esp_err_t control_html_get(httpd_req_t *req)
+/* Published address of the update page (wiki); the page itself is /upd.html. */
+static esp_err_t update_html_get(httpd_req_t *req)
 {
-	if (!require_auth(req, PERM_ADMIN)) {
-		return ESP_OK;
-	}
-	return send_cstr(req, "text/html", createControlForm());
-}
-
-static esp_err_t control_html_post(httpd_req_t *req)
-{
-	esp_err_t err = editor_post(req, httpdHandleControlPost, createControlForm, true);
-	httpdRebootIfPending();  /* reboot only after the answer is sent */
-	return err;
+	httpd_resp_set_status(req, "302 Found");
+	httpd_resp_set_hdr(req, "Location", "/upd.html");
+	return httpd_resp_send(req, nullptr, 0);
 }
 
 static esp_err_t update_html_post(httpd_req_t *req)
 {
-	if (!require_auth(req, PERM_ADMIN)) {
+	if (!require_auth_page(req, PERM_ADMIN, "/upd.html")) {
 		return ESP_OK;
 	}
 	/* Sets updatePrefix / host and requests the update; loop() starts it in the main task. */
@@ -1976,34 +1866,34 @@ static esp_err_t static_catchall_get(httpd_req_t *req)
 		return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "Not Found");
 	}
 	/*
-	 * Cache-busting URLs: HTML references /app.<hash>.js|css, but LittleFS
-	 * always stores stable /app.js and /app.css (OTA-friendly fixed names).
-	 * app.<hash>.js → /app.js, app.<hash>.css → /app.css.
+	 * Cache-busting URLs: HTML references <name>.<hash>.js|css (8 hex digits, written by
+	 * web/scripts/copy-to-data.mjs), but LittleFS always stores the stable /<name>.js|css
+	 * (OTA-friendly fixed names): app.<hash>.js → /app.js, livemap.<hash>.js → /livemap.js.
 	 */
 	const char *base = strrchr(path, '/');
 	base = base ? base + 1 : path;
-	char mapped[32];
+	char mapped[72];
 	const char *lfs_path = path;
-	bool hashed_app = false;
-	if (strncmp(base, "app.", 4) == 0) {
-		const char *rest = base + 4;
-		const char *dot = strrchr(rest, '.');
-		if (dot != nullptr && dot != rest) {
-			if (strcasecmp(dot, ".js") == 0) {
-				strncpy(mapped, "/app.js", sizeof(mapped));
-				mapped[sizeof(mapped) - 1] = '\0';
-				lfs_path = mapped;
-				hashed_app = true;
-			} else if (strcasecmp(dot, ".css") == 0) {
-				strncpy(mapped, "/app.css", sizeof(mapped));
-				mapped[sizeof(mapped) - 1] = '\0';
-				lfs_path = mapped;
-				hashed_app = true;
-			}
+	bool hashed = false;
+	const char *ext = strrchr(base, '.');
+	if (ext != nullptr && (strcasecmp(ext, ".js") == 0 || strcasecmp(ext, ".css") == 0) &&
+	    ext - base > 9 && ext[-9] == '.') {
+		const char *tag = ext - 8;
+		bool hex = true;
+		for (int i = 0; i < 8; i++) {
+			hex = hex && isxdigit((unsigned char)tag[i]);
+		}
+		size_t stem = (size_t)(tag - 1 - base);
+		if (hex && stem + strlen(ext) + 2 <= sizeof(mapped)) {
+			mapped[0] = '/';
+			memcpy(mapped + 1, base, stem);
+			strcpy(mapped + 1 + stem, ext);
+			lfs_path = mapped;
+			hashed = true;
 		}
 	}
 	const char *ctype = content_type_for_path(lfs_path);
-	const char *cache = hashed_app ? "public, max-age=31536000, immutable"
+	const char *cache = hashed ? "public, max-age=31536000, immutable"
 				       : (path_ends_with_ci(lfs_path, ".css") ? "max-age=86400" : "max-age=900");
 	return send_lfs(req, lfs_path, ctype, cache, false);
 }
@@ -2113,38 +2003,10 @@ static const httpd_uri_t uri_control_json_post = {
 	.user_ctx = nullptr,
 };
 
-static const httpd_uri_t uri_qrg_html_get = {
-	.uri = "/qrg.html",
-	.method = HTTP_GET,
-	.handler = qrg_html_get,
-	.user_ctx = nullptr,
-};
-
 static const httpd_uri_t uri_qrg_html_post = {
 	.uri = "/qrg.html",
 	.method = HTTP_POST,
 	.handler = qrg_html_post,
-	.user_ctx = nullptr,
-};
-
-static const httpd_uri_t uri_wifi_html_get = {
-	.uri = "/wifi.html",
-	.method = HTTP_GET,
-	.handler = wifi_html_get,
-	.user_ctx = nullptr,
-};
-
-static const httpd_uri_t uri_wifi_html_post = {
-	.uri = "/wifi.html",
-	.method = HTTP_POST,
-	.handler = wifi_html_post,
-	.user_ctx = nullptr,
-};
-
-static const httpd_uri_t uri_config_html_get = {
-	.uri = "/config.html",
-	.method = HTTP_GET,
-	.handler = config_html_get,
 	.user_ctx = nullptr,
 };
 
@@ -2162,17 +2024,10 @@ static const httpd_uri_t uri_config_html_post = {
 	.user_ctx = nullptr,
 };
 
-static const httpd_uri_t uri_control_html_get = {
-	.uri = "/control.html",
+static const httpd_uri_t uri_update_html_get = {
+	.uri = "/update.html",
 	.method = HTTP_GET,
-	.handler = control_html_get,
-	.user_ctx = nullptr,
-};
-
-static const httpd_uri_t uri_control_html_post = {
-	.uri = "/control.html",
-	.method = HTTP_POST,
-	.handler = control_html_post,
+	.handler = update_html_get,
 	.user_ctx = nullptr,
 };
 
@@ -2260,28 +2115,20 @@ static const httpd_uri_t uri_file_post_root = {
 	.user_ctx = nullptr,
 };
 
-#if FEATURE_SDCARD
-static const httpd_uri_t uri_files_json = {
-	.uri = "/files.json",
-	.method = HTTP_GET,
-	.handler = files_json_get,
+static const httpd_uri_t uri_file_delete = {
+	.uri = "/file/*",
+	.method = HTTP_DELETE,
+	.handler = file_delete,
 	.user_ctx = nullptr,
 };
 
-static const httpd_uri_t uri_sd_file = {
-	.uri = "/sd/*",
+/* Matches /files, /files/ and /files/<path>. */
+static const httpd_uri_t uri_files_html = {
+	.uri = "/files/?*",
 	.method = HTTP_GET,
-	.handler = sd_file_get,
+	.handler = files_html_get,
 	.user_ctx = nullptr,
 };
-
-static const httpd_uri_t uri_sdrm = {
-	.uri = "/sdrm.html",
-	.method = HTTP_POST,
-	.handler = sdrm_html_post,
-	.user_ctx = nullptr,
-};
-#endif
 
 /* Wildcard: match any remaining path (registered after exact URIs). */
 static const httpd_uri_t uri_static_any = {
@@ -2334,17 +2181,13 @@ void httpd_start_server(void)
 		&uri_decoder_json, &uri_live_json,   &uri_qrg_json,      &uri_status_json,
 		&uri_meta_json,
 		&uri_preauth,	   &uri_wifi_json_get, &uri_wifi_json_put, &uri_control_json_post,
-		&uri_qrg_html_get,
-		&uri_qrg_html_post,&uri_wifi_html_get, &uri_wifi_html_post,  &uri_config_html_get,
-		&uri_config_html_post, &uri_config_json_get, &uri_control_html_get, &uri_control_html_post,
-		&uri_update_html_post, &uri_update_json, &uri_live_kml, &uri_dynamic_kml,
+		&uri_qrg_html_post, &uri_config_html_post, &uri_config_json_get,
+		&uri_update_html_get, &uri_update_html_post, &uri_update_json, &uri_live_kml, &uri_dynamic_kml,
 		&uri_edit,
 		&uri_login_get,	   &uri_login_post,    &uri_logout,
 		&uri_file_get,	     &uri_file_put,
-		&uri_file_post,	   &uri_file_post_root,
-#if FEATURE_SDCARD
-		&uri_files_json,   &uri_sd_file,       &uri_sdrm,
-#endif
+		&uri_file_post,	   &uri_file_post_root, &uri_file_delete,
+		&uri_files_html,
 		&uri_static_any,   &uri_options_any,
 	};
 	for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {
@@ -2357,5 +2200,5 @@ void httpd_start_server(void)
 		}
 	}
 
-	ESP_LOGI(TAG, "HTTP server started on :80 (status+/file+/sd)");
+	ESP_LOGI(TAG, "HTTP server started on :80 (status+/file)");
 }

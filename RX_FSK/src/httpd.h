@@ -34,7 +34,7 @@ void httpd_stop_server(void);
 /**
  * Fields from the last application/x-www-form-urlencoded body parsed by httpd.
  * Pointers refer into that body and stay valid until the next parse, or until
- * the body buffer is overwritten (create*Form reuses message[] after apply).
+ * the body buffer is overwritten (it is the shared message[] buffer).
  */
 const char *formGet(const char *name);
 int formCount(void);

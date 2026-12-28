@@ -302,7 +302,7 @@ typedef struct st_rdzconfig {
 	double rxlat;
 	double rxlon;
 	double rxalt;
-	int wifi;				// connect to known WLAN 0=skip
+	int wifi;				// connect to known Wi-Fi 0=skip
         uint16_t b2mute;			// mute LED/Buzzer for x minutes, 0=0ff
 	int screenfile;
 	int8_t display[30];			// list of display mode (0:scanner, 1:default, 2,... additional modes)

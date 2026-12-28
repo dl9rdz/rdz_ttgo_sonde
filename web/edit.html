@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!-- IDF httpd editor: fetch GET /file/<name>, save PUT /file/<name>  -->
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Edit</title>
+  <script>
+  (function () {
+    var mode = localStorage.getItem('rdz-theme') || 'auto';
+    if (mode === 'light' || mode === 'dark') {
+      document.documentElement.setAttribute('data-theme', mode);
+    }
+  })();
+  </script>
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="nav">
+      <a class="nav-item" id="back" href="/">← Back</a>
+      <span class="nav-item active" id="title">Edit</span>
+    </nav>
+    <main class="main">
+      <textarea id="editor" class="editor" aria-label="File content" spellcheck="false" disabled></textarea>
+    </main>
+    <footer class="statusbar">
+      <div class="statusbar-left">
+        <button type="button" id="save" class="primary bar-save" disabled>Save</button>
+      </div>
+      <div class="statusbar-right"><span id="status" class="status-msg muted">Loading…</span></div>
+    </footer>
+  </div>
+
+  <script>
+  /* Back: to the previous page of this device, else Home (href). */
+  document.getElementById('back').onclick = function (ev) {
+    var nav = window.navigation;
+    if (nav ? nav.canGoBack : history.length > 1 && document.referrer.indexOf(location.origin + '/') === 0) {
+      ev.preventDefault();
+      history.back();
+    }
+  };
+
+  function basenameOk(name) {
+    return name.length > 0 && name.length <= 64 && /^[A-Za-z0-9._-]+$/.test(name);
+  }
+
+  function setStatus(msg, cls) {
+    const el = document.getElementById('status');
+    el.textContent = msg;
+    el.className = 'status-msg ' + (cls || 'muted');
+  }
+
+  function loginUrl() {
+    return 'login.html?next=' + encodeURIComponent(location.pathname + location.search);
+  }
+
+  function fileFromQuery() {
+    const q = new URLSearchParams(location.search);
+    return q.get('file') || '';
+  }
+
+  /** File content; null if the file does not exist; undefined if a login is needed. */
+  async function loadFile(name) {
+    const res = await fetch('/file/' + encodeURIComponent(name), { credentials: 'same-origin' });
+    if (res.status === 401) {
+      location.replace(loginUrl());
+      return;
+    }
+    if (res.status === 404) return null;
+    if (!res.ok) {
+      throw new Error('HTTP ' + res.status + (res.statusText ? ' ' + res.statusText : ''));
+    }
+    return await res.text();
+  }
+
+  async function putFile(name, body) {
+    const res = await fetch('/file/' + encodeURIComponent(name), {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      body: body
+    });
+    if (res.status === 401) {
+      /* Stay here, the edits would be lost. */
+      document.getElementById('status').innerHTML =
+        'Login needed: <a href="login.html" target="_blank">log in</a> in a new tab, then save again.';
+      document.getElementById('status').className = 'status-msg err';
+      return false;
+    }
+    if (!res.ok) {
+      throw new Error('HTTP ' + res.status + (res.statusText ? ' ' + res.statusText : ''));
+    }
+    return true;
+  }
+
+  async function init() {
+    const name = fileFromQuery();
+    const title = document.getElementById('title');
+    const editor = document.getElementById('editor');
+    const saveBtn = document.getElementById('save');
+
+    if (!basenameOk(name)) {
+      title.textContent = 'Edit';
+      setStatus('Missing or invalid ?file= (basename only: A–Z a–z 0–9 . _ -)', 'err');
+      return;
+    }
+
+    title.textContent = 'Edit: ' + name;
+    document.title = 'Edit ' + name;
+
+    let saved = null;  /* content on the device; null: no such file */
+    function changed() {
+      return editor.value !== (saved || '');
+    }
+
+    try {
+      const text = await loadFile(name);
+      if (text === undefined) return;
+      if (text === null) {
+        setStatus('New file, will be created when you save', 'muted');
+      } else {
+        editor.value = text;
+        saved = editor.value;  /* read back: the browser changes CR LF to LF */
+        setStatus('Loaded ' + name + ' (' + text.length + ' bytes)', 'ok');
+      }
+      editor.disabled = false;
+      saveBtn.disabled = false;
+    } catch (e) {
+      setStatus('Load failed: ' + e.message, 'err');
+      return;
+    }
+
+    window.addEventListener('beforeunload', (ev) => {
+      if (changed()) ev.preventDefault();
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      setStatus('Saving…', 'muted');
+      try {
+        const text = editor.value;
+        if (await putFile(name, text)) {
+          saved = text;
+          setStatus('Saved ' + name, 'ok');
+        }
+      } catch (e) {
+        setStatus('Save failed: ' + e.message, 'err');
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  init();
+  </script>
+</body>
+</html>

@@ -4,22 +4,24 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>rdzTTGOSonde</title>
+  <title>rdzTTGOsonde</title>
   <link rel="icon" href="data:,">
 </head>
 <body>
   <div id="app" class="app">
     <nav class="nav" id="nav">
       <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu">☰</button>
+      <span class="nav-title" id="nav-title"></span>
       <div class="nav-items">
         <button type="button" class="nav-item active" data-panel="home">Home</button>
         <button type="button" class="nav-item" data-panel="decoder">Decoder</button>
         <button type="button" class="nav-item" data-panel="map">Map</button>
         <button type="button" class="nav-item" data-panel="control">Control</button>
         <button type="button" class="nav-item" data-panel="qrg">QRG</button>
-        <button type="button" class="nav-item" data-panel="wifi">WiFi</button>
+        <button type="button" class="nav-item" data-panel="wifi">Wi-Fi</button>
         <button type="button" class="nav-item" data-panel="config">Config</button>
       </div>
+      <div class="nav-auth" id="nav-auth"></div>
     </nav>
 
     <main class="main">

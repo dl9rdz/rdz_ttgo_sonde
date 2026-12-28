@@ -18,7 +18,7 @@
 /* Call after LittleFS + channel list are ready. Loads last_rx.csv and seeds QRG slots. */
 void sondeHistLoad();
 
-/* ~1 Hz on a good decode with ID+position (wifi not required). */
+/* ~1 Hz on a good decode with ID+position (Wi-Fi not required). */
 void sondeHistUpdate(SondeInfo *si);
 
 /* Call from main loop; flushes stale entries. */

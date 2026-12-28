@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <title>rdzTTGOSonde Update</title>
+  <title>rdzTTGOsonde Update</title>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
@@ -66,7 +66,7 @@
     </main>
     <footer class="statusbar">
       <div class="statusbar-left"></div>
-      <div class="statusbar-right" id="upd-foot">rdzTTGOsonde</div>
+      <div class="statusbar-right" id="version">rdzTTGOsonde</div>
     </footer>
   </div>
   <script>
@@ -88,8 +88,7 @@
           var meta = data.meta || {};
           var id = meta.fullId || meta.versionId || '';
           document.getElementById('fullId').textContent = id || '(unknown)';
-          document.getElementById('upd-foot').textContent =
-            id ? ('rdzTTGOsonde ' + (meta.versionId || id)) : 'rdzTTGOsonde';
+          document.getElementById('version').textContent = meta.versionId ? ('rdzTTGOsonde ' + meta.versionId) : 'rdzTTGOsonde';
           var local = (meta.localUpdates || '').trim();
           if (local) {
             document.getElementById('localUrl').value = local;

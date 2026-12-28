@@ -1,126 +1,29 @@
 <!DOCTYPE html>
-<!-- IDF httpd editor: fetch GET /file/<name>, save PUT /file/<name>  -->
 <html>
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>Edit</title>
-  <script>
-  (function () {
-    var mode = localStorage.getItem('rdz-theme') || 'auto';
-    if (mode === 'light' || mode === 'dark') {
-      document.documentElement.setAttribute('data-theme', mode);
-    }
-  })();
-  </script>
-  <link rel="stylesheet" href="./app.css">
-  <style>
-    html, body { height: auto; overflow: auto; }
-    body { margin: 1rem; }
-    textarea {
-      width: 100%; min-height: 24rem;
-      font-family: ui-monospace, monospace; font-size: .85rem;
-      background: var(--bg-elev); color: var(--text); border: 1px solid var(--border);
-      border-radius: var(--radius);
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Edit</title>
+<script>(function(){var t=localStorage.getItem("rdz-theme")||"auto";(t==="light"||t==="dark")&&document.documentElement.setAttribute("data-theme",t)})();</script>
+<link rel="stylesheet" href="./app.c11097f5.css">
 </head>
 <body>
-  <h1 id="title">Edit</h1>
-  <p id="status" class="muted">Loading…</p>
-  <textarea id="editor" cols="80" rows="40" spellcheck="false" disabled></textarea>
-  <p>
-    <button type="button" id="save" class="primary" disabled>Save</button>
-  </p>
-
-  <script>
-  function basenameOk(name) {
-    return name.length > 0 && name.length <= 64 && /^[A-Za-z0-9._-]+$/.test(name);
-  }
-
-  function setStatus(msg, cls) {
-    const el = document.getElementById('status');
-    el.textContent = msg;
-    el.className = cls || 'muted';
-  }
-
-  function fileFromQuery() {
-    const q = new URLSearchParams(location.search);
-    return q.get('file') || '';
-  }
-
-  async function loadFile(name) {
-    const res = await fetch('/file/' + encodeURIComponent(name), { credentials: 'same-origin' });
-    if (res.status === 401) {
-      location = '/login.html';
-      return;
-    }
-    if (!res.ok) {
-      throw new Error('HTTP ' + res.status + (res.statusText ? ' ' + res.statusText : ''));
-    }
-    return await res.text();
-  }
-
-  async function putFile(name, body) {
-    const res = await fetch('/file/' + encodeURIComponent(name), {
-      method: 'PUT',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      body: body
-    });
-    if (res.status === 401) {
-      location = '/login.html';
-      return false;
-    }
-    if (!res.ok) {
-      throw new Error('HTTP ' + res.status + (res.statusText ? ' ' + res.statusText : ''));
-    }
-    return true;
-  }
-
-  async function init() {
-    const name = fileFromQuery();
-    const title = document.getElementById('title');
-    const editor = document.getElementById('editor');
-    const saveBtn = document.getElementById('save');
-
-    if (!basenameOk(name)) {
-      title.textContent = 'Edit';
-      setStatus('Missing or invalid ?file= (basename only: A–Z a–z 0–9 . _ -)', 'err');
-      return;
-    }
-
-    title.textContent = 'Edit: ' + name;
-    document.title = 'Edit ' + name;
-
-    try {
-      const text = await loadFile(name);
-      if (text === undefined) return;
-      editor.value = text;
-      editor.disabled = false;
-      saveBtn.disabled = false;
-      setStatus('Loaded ' + name + ' (' + text.length + ' bytes)', 'ok');
-    } catch (e) {
-      setStatus('Load failed: ' + e.message, 'err');
-      return;
-    }
-
-    saveBtn.addEventListener('click', async () => {
-      saveBtn.disabled = true;
-      setStatus('Saving…', 'muted');
-      try {
-        const ok = await putFile(name, editor.value);
-        if (ok) setStatus('Saved ' + name, 'ok');
-      } catch (e) {
-        setStatus('Save failed: ' + e.message, 'err');
-      } finally {
-        saveBtn.disabled = false;
-      }
-    });
-  }
-
-  init();
-  </script>
+<div class="app">
+<nav class="nav">
+<a class="nav-item" id="back" href="/">← Back</a>
+<span class="nav-item active" id="title">Edit</span>
+</nav>
+<main class="main">
+<textarea id="editor" class="editor" aria-label="File content" spellcheck="false" disabled></textarea>
+</main>
+<footer class="statusbar">
+<div class="statusbar-left">
+<button type="button" id="save" class="primary bar-save" disabled>Save</button>
+</div>
+<div class="statusbar-right"><span id="status" class="status-msg muted">Loading…</span></div>
+</footer>
+</div>
+<script>document.getElementById("back").onclick=function(e){var t=window.navigation;(t?t.canGoBack:history.length>1&&document.referrer.indexOf(location.origin+"/")===0)&&(e.preventDefault(),history.back())};function basenameOk(e){return e.length>0&&e.length<=64&&/^[A-Za-z0-9._-]+$/.test(e)}function setStatus(e,t){const n=document.getElementById("status");n.textContent=e,n.className="status-msg "+(t||"muted")}function loginUrl(){return"login.html?next="+encodeURIComponent(location.pathname+location.search)}function fileFromQuery(){return new URLSearchParams(location.search).get("file")||""}async function loadFile(e){const t=await fetch("/file/"+encodeURIComponent(e),{credentials:"same-origin"});if(t.status===401){location.replace(loginUrl());return}if(t.status===404)return null;if(!t.ok)throw new Error("HTTP "+t.status+(t.statusText?" "+t.statusText:""));return await t.text()}async function putFile(e,t){const n=await fetch("/file/"+encodeURIComponent(e),{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"text/plain; charset=utf-8"},body:t});if(n.status===401)return document.getElementById("status").innerHTML='Login needed: <a href="login.html" target="_blank">log in</a> in a new tab, then save again.',document.getElementById("status").className="status-msg err",!1;if(!n.ok)throw new Error("HTTP "+n.status+(n.statusText?" "+n.statusText:""));return!0}async function init(){const e=fileFromQuery(),t=document.getElementById("title"),n=document.getElementById("editor"),i=document.getElementById("save");if(!basenameOk(e)){t.textContent="Edit",setStatus("Missing or invalid ?file= (basename only: A\u2013Z a\u2013z 0\u20139 . _ -)","err");return}t.textContent="Edit: "+e,document.title="Edit "+e;let s=null;function o(){return n.value!==(s||"")}try{const a=await loadFile(e);if(a===void 0)return;a===null?setStatus("New file, will be created when you save","muted"):(n.value=a,s=n.value,setStatus("Loaded "+e+" ("+a.length+" bytes)","ok")),n.disabled=!1,i.disabled=!1}catch(a){setStatus("Load failed: "+a.message,"err");return}window.addEventListener("beforeunload",a=>{o()&&a.preventDefault()}),i.addEventListener("click",async()=>{i.disabled=!0,setStatus("Saving\u2026","muted");try{const a=n.value;await putFile(e,a)&&(s=a,setStatus("Saved "+e,"ok"))}catch(a){setStatus("Save failed: "+a.message,"err")}finally{i.disabled=!1}})}init();</script>
 </body>
 </html>

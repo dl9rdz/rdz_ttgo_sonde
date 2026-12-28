@@ -8,9 +8,9 @@ Usage:
 
 # TODO (not implemented):
 # - OTA: POST /update.html (do not POST firmware from this harness)
-# - control/button: POST /control.html (rx, scan, reboot, …)
+# - control/button: POST /control (rx, scan, reboot, …)
 # - config.html form POST (distinct from PUT /file/config.txt)
-# - /sdrm.html: POST only (non-existent file; no real delete)
+# - DELETE /file/<path>: rules only (non-existent file; no real delete)
 # - legacy leftovers: /live.kml, /dynamic.kml, *.gpx
 # - --load 1..3 extra parallel/idle sessions (device max_open_sockets=7)
 """
@@ -33,12 +33,10 @@ DEFAULT_DATA = REPO_ROOT / "RX_FSK" / "data"
 # Seed files compared via GET /file/<name> (exclude suite-mutated names).
 MUTATED = frozenset({"config.txt", "qrg.txt", "networks.txt"})
 LFS_COMPARE = (
-    "style.css",
-    "rdz.js",
-    "cfg.js",
+    "app.css",
     "sha256.min.js",
     "edit.html",
-    "sdfiles.html",
+    "files.html",
     "livemap.js",
     "screens.txt",
     "screens1.txt",
@@ -51,12 +49,10 @@ LFS_COMPARE = (
     "gpsinit.txt",
 )
 STATIC_COMPARE = (
-    "style.css",
-    "rdz.js",
-    "cfg.js",
+    "app.css",
     "sha256.min.js",
     "edit.html",
-    "sdfiles.html",
+    "files.html",
     "livemap.js",
 )
 
@@ -185,7 +181,7 @@ _SD_CSV_CACHE: list[tuple[str, int]] | None = None
 
 
 def _list_sd_csvs(ctx, cache: bool = False) -> list[tuple[str, int]]:
-    """Return [(rel_path, size), ...] for all .csv under /sd via files.json.
+    """Return [(rel_path, size), ...] for all .csv under /sd via /file/sd/.
 
     cache=False: drop any prior cache, walk the tree, store result, return it.
     cache=True: return the cached list (empty if never filled this pass).
@@ -200,9 +196,7 @@ def _list_sd_csvs(ctx, cache: bool = False) -> list[tuple[str, int]]:
 
     while dirs:
         d = dirs.pop(0)
-        q = "/files.json"
-        if d:
-            q += f"?dir={urllib.parse.quote(d)}"
+        q = "/file/sd/" + (urllib.parse.quote(d) + "/" if d else "")
         st, _, body, _ = ctx.get(q, timed=False)
         if st != 200:
             _SD_CSV_CACHE = entries
@@ -272,7 +266,9 @@ def test_livemap_html(ctx: Ctx):
 
 
 def test_upd_html(ctx: Ctx):
-    st, _, body, rtt = ctx.get("/upd.html")
+    st, hdr, body, rtt = ctx.get("/upd.html")
+    if st == 302:
+        return _skip("needs login") if "/login.html?next=/upd.html" in hdr.get("location", "") else _fail(rtt, "bad redirect")
     if st != 200:
         return _fail(rtt, f"HTTP {st}")
     if b"%FULLNAMEID%" in body or b"%LOCAL_UPDATES%" in body:
@@ -433,8 +429,8 @@ def _make_lfs_file(name: str):
     return _fn
 
 
-def test_files_json_int(ctx: Ctx):
-    st, _, body, rtt = ctx.get("/files.json?dir=.int")
+def test_lfs_list(ctx: Ctx):
+    st, _, body, rtt = ctx.get("/file/")
     if st != 200:
         return _fail(rtt, f"HTTP {st}")
     try:
@@ -444,14 +440,14 @@ def test_files_json_int(ctx: Ctx):
     if not isinstance(arr, list):
         return _fail(rtt, "not a list")
     names = {x.get("name") for x in arr if isinstance(x, dict)}
-    for need in ("index.html", "style.css", "config.txt"):
+    for need in ("index.html", "app.css", "config.txt"):
         if need not in names:
             return _fail(rtt, f"missing {need} in listing")
     return _ok(rtt)
 
 
 def test_sd_list(ctx: Ctx):
-    st, _, body, rtt = ctx.get("/files.json")
+    st, _, body, rtt = ctx.get("/file/sd/")
     if st != 200:
         return _skip(f"HTTP {st} (no SD?)")
     try:
@@ -464,8 +460,8 @@ def test_sd_list(ctx: Ctx):
 
 
 def test_sd_list_recursive(ctx: Ctx):
-    """Walk /files.json recursively; time the whole walk; fill CSV cache."""
-    st, _, _, _ = ctx.get("/files.json", timed=False)
+    """Walk /file/sd/ recursively; time the whole walk; fill CSV cache."""
+    st, _, _, _ = ctx.get("/file/sd/", timed=False)
     if st != 200:
         _list_sd_csvs(ctx, cache=False)  # clear + store empty
         return _skip(f"HTTP {st} (no SD?)")
@@ -480,7 +476,7 @@ def test_sd_csv_smallest(ctx: Ctx):
     if not csvs:
         return _fail(None, "no csv list (empty cache)")
     rel, size = min(csvs, key=lambda x: x[1])
-    st, _, body, rtt = ctx.get("/sd/" + urllib.parse.quote(rel, safe="/"))
+    st, _, body, rtt = ctx.get("/file/sd/" + urllib.parse.quote(rel, safe="/"))
     if st != 200:
         return _fail(rtt, f"HTTP {st} for {rel}")
     if size > 0 and len(body) == 0:
@@ -493,7 +489,7 @@ def test_sd_csv_largest(ctx: Ctx):
     if not csvs:
         return _fail(None, "no csv list (empty cache)")
     rel, size = max(csvs, key=lambda x: x[1])
-    st, _, body, rtt = ctx.get("/sd/" + urllib.parse.quote(rel, safe="/"))
+    st, _, body, rtt = ctx.get("/file/sd/" + urllib.parse.quote(rel, safe="/"))
     if st != 200:
         return _fail(rtt, f"HTTP {st} for {rel}")
     if size > 0 and len(body) == 0:
@@ -588,6 +584,33 @@ def test_auth_preauth_not_session(ctx: Ctx):
     return _ok(None)
 
 
+def test_auth_level(ctx: Ctx):
+    """meta.level: 2 with an admin login, lower without; protected pages redirect to the login page."""
+    if _auth_open(ctx):
+        return _skip("auth open (user.txt ',2,')")
+
+    def level(body: bytes):
+        return json.loads(body.decode("utf-8", errors="replace")).get("level")
+
+    st, _, body, _ = ctx.get("/meta.json", timed=False)
+    if st != 200 or level(body) not in (0, 1):
+        return _fail(None, f"without login: HTTP {st}, level {level(body)!r}")
+    want = "/login.html?next=/edit.html%3Ffile%3Dqrg.txt"
+    st, hdr, _, _ = ctx.get("/edit.html?file=qrg.txt", timed=False)
+    if st != 302 or hdr.get("location") != want:
+        return _fail(None, f"edit.html: HTTP {st}, Location={hdr.get('location')!r}")
+    session = _login(ctx)
+    if not session:
+        return _skip("login failed (table full or wrong admin password)")
+    try:
+        st, _, body, _ = _with_session(ctx, session, "/meta.json")
+        if st != 200 or level(body) != 2:
+            return _fail(None, f"admin login: HTTP {st}, level {level(body)!r}")
+        return _ok(None)
+    finally:
+        _logout(ctx, session)
+
+
 def test_auth_preauth_flood(ctx: Ctx):
     """Many /preauth requests must not evict a live session."""
     if _auth_open(ctx):
@@ -634,39 +657,48 @@ def test_auth_table_full(ctx: Ctx):
             _logout(ctx, s)
 
 
-def test_sd_int_access(ctx: Ctx):
-    """Without login: .int listing and non-secret files are public, the 3 secret files are 401."""
+def test_file_access(ctx: Ctx):
+    """Without login: listing and non-secret files are public, the 3 secret files are 401."""
     if _auth_open(ctx):
         return _skip("auth open (user.txt ',2,')")
-    st, _, _, _ = ctx.get("/files.json?dir=.int", timed=False)
+    st, _, _, _ = ctx.get("/file/", timed=False)
     if st != 200:
-        return _fail(None, f".int listing HTTP {st}, expected 200")
+        return _fail(None, f"/file/ HTTP {st}, expected 200")
     for name in ("config.txt", "networks.txt", "user.txt", "USER.TXT"):
-        st, _, _, _ = ctx.get(f"/sd/.int/{name}", timed=False)
+        st, _, _, _ = ctx.get(f"/file/{name}", timed=False)
         if st != 401:
-            return _fail(None, f"/sd/.int/{name} HTTP {st}, expected 401")
-    st, _, _, _ = ctx.get("/sd/.int//config.txt", timed=False)
-    if st in (200, 206):
-        return _fail(None, f"/sd/.int//config.txt HTTP {st}, expected no access")
-    st, _, _, _ = ctx.get("/sd/.int/last_rx.csv", timed=False)
+            return _fail(None, f"/file/{name} HTTP {st}, expected 401")
+    for name in ("/config.txt", "./config.txt", "config.txt/.", "config.txt/", "sd/../config.txt"):
+        st, _, _, _ = ctx.get(f"/file/{name}", timed=False)
+        if st in (200, 206):
+            return _fail(None, f"/file/{name} HTTP {st}, expected no access")
+    st, _, _, _ = ctx.get("/file/last_rx.csv", timed=False)
     if st not in (200, 404):
-        return _fail(None, f"/sd/.int/last_rx.csv HTTP {st}, expected 200/404")
+        return _fail(None, f"/file/last_rx.csv HTTP {st}, expected 200/404")
     return _ok(None)
 
 
-def test_sdrm_post_only(ctx: Ctx):
-    """/sdrm.html deletes only via POST; GET must not reach the handler. Uses a non-existent file."""
-    path = "/sdrm.html?file=" + urllib.parse.quote("no-such-file-xyz.csv")
-    st, _, body, _ = ctx.request("POST", path, timed=False)
+def test_file_delete(ctx: Ctx):
+    """DELETE /file/...: only hist files on LittleFS, never a folder root. Deletes nothing."""
+    st, _, _, _ = ctx.request("DELETE", "/file/lt_nosuchfile.csv", timed=False)
     if st == 401:
         return _skip("needs login (user.txt ',1,')")
-    if st == 404 and b"not found" not in body:
-        return _skip("no SD support")
-    if b"not found" not in body:
-        return _fail(None, f"POST HTTP {st}: {body[:60]!r}")
-    st, _, body, _ = ctx.get(path, timed=False)
-    if b"not found</body>" in body or b"ok</body>" in body:
-        return _fail(None, f"GET reached the delete handler: HTTP {st}")
+    if st != 404:
+        return _fail(None, f"missing file: HTTP {st}, expected 404")
+    for path, want in (("/file/index.html", 403), ("/file/sd", 403), ("/file/sd/", 400), ("/file/", 400)):
+        st, _, _, _ = ctx.request("DELETE", path, timed=False)
+        if st != want:
+            return _fail(None, f"DELETE {path}: HTTP {st}, expected {want}")
+    return _ok(None)
+
+
+def test_files_page(ctx: Ctx):
+    """The file browser is the same page for every folder."""
+    expect = (ctx.data_dir / "files.html").read_bytes()
+    for path in ("/files", "/files/", "/files/sd/", "/files/sd/2612/"):
+        st, _, body, _ = ctx.get(path, timed=False)
+        if st != 200 or body != expect:
+            return _fail(None, f"{path}: HTTP {st}, {len(body)} bytes")
     return _ok(None)
 
 
@@ -689,7 +721,7 @@ def test_local_update_rejected(ctx: Ctx):
     if en:
         return _skip("local updates enabled (would start a real update)")
     st, _, _, _ = ctx.post_form("/update.html", {"url": "http://192.0.2.1/", "local": "Local-Update"}, timed=False)
-    if st == 401:
+    if st in (302, 401):  # 302: to the login page
         return _skip("needs login")
     if st != 403:
         return _fail(None, f"POST local update HTTP {st}, expected 403")
@@ -742,12 +774,6 @@ def test_config_put(ctx: Ctx):
 
 
 def test_qrg_post(ctx: Ctx):
-    st, _, _, _ = ctx.get("/qrg.html", timed=False)
-    if st == 404:
-        return _skip("route not implemented")
-    if st != 200:
-        return _fail(None, f"GET /qrg.html HTTP {st}")
-
     st, _, body, _ = ctx.get("/qrg.json", timed=False)
     if st != 200:
         return _fail(None, f"GET /qrg.json HTTP {st}")
@@ -832,61 +858,6 @@ def test_qrg_post(ctx: Ctx):
     return _ok(rtt)
 
 
-def test_wifi_post(ctx: Ctx):
-    st, _, _, _ = ctx.get("/wifi.html", timed=False)
-    if st == 404:
-        return _skip("route not implemented")
-    if st != 200:
-        return _fail(None, f"GET /wifi.html HTTP {st}")
-
-    st, _, body, _ = ctx.get("/file/networks.txt", timed=False)
-    if st != 200:
-        return _fail(None, f"GET networks.txt HTTP {st}")
-    lines = [L.strip() for L in body.decode("utf-8", errors="replace").splitlines() if L.strip()]
-    # pairs: ssid, pw
-    nets: list[tuple[str, str]] = []
-    for i in range(0, len(lines) - 1, 2):
-        nets.append((lines[i], lines[i + 1]))
-
-    # find / bump webserver-test
-    n = 1
-    found = False
-    for i, (ssid, pw) in enumerate(nets):
-        if ssid == "webserver-test":
-            m = re.search(r"webtest-(\d+)", pw)
-            n = int(m.group(1)) + 1 if m else 1
-            nets[i] = (ssid, f"webtest-{n}")
-            found = True
-            break
-    if not found:
-        if len(nets) >= 10:
-            return _skip("networks full (MAX_WIFI=10)")
-        nets.append(("webserver-test", f"webtest-{n}"))
-
-    fields: dict[str, str] = {}
-    for i in range(10):
-        if i < len(nets):
-            fields[f"S{i + 1}"] = nets[i][0]
-            fields[f"P{i + 1}"] = nets[i][1]
-        else:
-            fields[f"S{i + 1}"] = ""
-            fields[f"P{i + 1}"] = ""
-
-    st, _, _, rtt = ctx.post_form("/wifi.html", fields, timed=True)
-    if st == 404:
-        return _skip("POST not implemented")
-    if st not in (200, 302):
-        return _fail(rtt, f"POST HTTP {st}")
-
-    st2, _, nbody, _ = ctx.get("/file/networks.txt", timed=False)
-    if st2 != 200:
-        return _fail(rtt, f"verify GET HTTP {st2}")
-    ntxt = nbody.decode("utf-8", errors="replace")
-    if "webserver-test" not in ntxt or f"webtest-{n}" not in ntxt:
-        return _fail(rtt, "webserver-test / password missing")
-    return _ok(rtt)
-
-
 # ---------------------------------------------------------------------------
 # Case table — add/remove rows here; --only filters by name
 # ---------------------------------------------------------------------------
@@ -914,22 +885,23 @@ for _n in LFS_COMPARE:
         continue
     CASES.append((f"get /file/{_n}", _make_lfs_file(_n)))
 CASES += [
-    ("get /files.json?dir=.int", test_files_json_int),
-    ("get /files.json (SD)", test_sd_list),
+    ("get /files/... page", test_files_page),
+    ("get /file/ (LittleFS list)", test_lfs_list),
+    ("get /file/sd/ (SD list)", test_sd_list),
     ("SD list recursive", test_sd_list_recursive),
-    ("get /sd smallest.csv", test_sd_csv_smallest),
-    ("get /sd largest.csv", test_sd_csv_largest),
+    ("get /file/sd smallest.csv", test_sd_csv_smallest),
+    ("get /file/sd largest.csv", test_sd_csv_largest),
     ("login admin/admin", test_login),
     ("auth: preauth != session", test_auth_preauth_not_session),
+    ("auth meta level, redirects", test_auth_level),
     ("auth: preauth flood", test_auth_preauth_flood),
     ("auth: table full -> 503", test_auth_table_full),
-    ("auth: /sd/.int secrets", test_sd_int_access),
-    ("sdrm POST only", test_sdrm_post_only),
+    ("auth: /file secrets", test_file_access),
+    ("DELETE /file rules", test_file_delete),
     ("local update rejected", test_local_update_rejected),
     ("localupd.txt upload refused", test_localupd_upload_refused),
     ("PUT /file/config.txt", test_config_put),
     ("POST /qrg.html", test_qrg_post),
-    ("POST /wifi.html", test_wifi_post),
 ]
 
 

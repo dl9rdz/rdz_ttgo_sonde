@@ -43,7 +43,7 @@ tft_orient=1
 maxsonde=20
 # debug: 0=err, 1=warn, 2=info, 3=debug; +10:use color
 debug=12
-# wifi mode: 1=client in background; 2=AP in background; 3=client on startup, ap if failure
+# Wi-Fi mode: 1=client in background; 2=AP in background; 3=client on startup, ap if failure
 wifi=3
 # TCP/IP KISS TNC in port 14590 for APRSdroid (0=disabled, 1=enabled)
 kisstnc.active = 1

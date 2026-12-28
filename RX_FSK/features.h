@@ -35,7 +35,7 @@
 //#define LOCAL_UPDATE_URL "http://192.168.2.234:8000/"
 
 #else
-   // Safeboot image is a minimalistic version that only includes WiFi / OTA functionality
+   // Safeboot image is a minimalistic version that only includes Wi-Fi / OTA functionality
 #define FEATURE_SONDEHUB 0
 #define FEATURE_MQTT 0
 #define FEATURE_SDCARD 0

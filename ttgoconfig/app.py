@@ -49,7 +49,7 @@ from .bin_version_poc import get_version_from_bin
 from . import improv_serial as improv_serial_mod
 
 # Compact labels for the top bar
-MODE_VALUES = ["Flash", "Serial", "USB", "Wi-Fi", "SD (via WiFi)", "Settings"]
+MODE_VALUES = ["Flash", "Serial", "USB", "Wi-Fi", "SD (via Wi-Fi)", "Settings"]
 
 
 def _strip_ansi_for_log(s: str) -> str:
@@ -1710,14 +1710,14 @@ class SDWiFiFrame(FilesWiFiFrame):
     """SD card download via Wi-Fi in its own tab."""
 
     def __init__(self, master, app: Optional["App"] = None, **kwargs):
-        ContentFrame.__init__(self, master, "SD (via WiFi)", app=app, **kwargs)
+        ContentFrame.__init__(self, master, "SD (via Wi-Fi)", app=app, **kwargs)
         self.grid_columnconfigure(0, weight=1)
 
         row, self.host_entry, self.ip_label, self.auth_user_entry, self.auth_pass_entry = _make_host_auth_row(
             self, self.app, 0, self._resolve_host, self._test_connection, columnspan=1
         )
 
-        # SD card download: browse folders (device /files.json style), then download all or selected folder(s)
+        # SD card download: browse folders (device /file/sd/ style), then download all or selected folder(s)
         ctk.CTkLabel(self, text="SD card download", font=ctk.CTkFont(weight="bold")).grid(
             row=row, column=0, sticky="w", padx=20, pady=(18, 6))
         row += 1
@@ -1841,7 +1841,7 @@ class SDWiFiFrame(FilesWiFiFrame):
 
 
 class ImprovDialog(ctk.CTkToplevel):
-    """IMPROV WiFi setup: get device info, scan networks, connect to selected network."""
+    """IMPROV Wi-Fi setup: get device info, scan networks, connect to selected network."""
 
     def __init__(
         self,
@@ -1902,7 +1902,7 @@ class ImprovDialog(ctk.CTkToplevel):
         pw_frame.grid(row=4, column=0, sticky="ew", padx=15, pady=2)
         pw_frame.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(pw_frame, text="Password:").grid(row=0, column=0, padx=(0, 8), pady=2)
-        self.password_entry = ctk.CTkEntry(pw_frame, placeholder_text="WiFi password", show="*")
+        self.password_entry = ctk.CTkEntry(pw_frame, placeholder_text="Wi-Fi password", show="*")
         self.password_entry.grid(row=0, column=1, sticky="ew", pady=2)
         # Buttons
         btn_frame = ctk.CTkFrame(self, fg_color="transparent")
@@ -1942,7 +1942,7 @@ class ImprovDialog(ctk.CTkToplevel):
                 self.after(0, lambda: self._on_get_info_failed())
                 return
             self._device_info = info
-            self.after(0, lambda: self._set_status("Scanning WiFi…"))
+            self.after(0, lambda: self._set_status("Scanning Wi-Fi…"))
             self.after(0, lambda: self._set_info("%s  %s" % (info[0] if len(info) > 0 else "", info[1] if len(info) > 1 else "")))
             networks = improv_serial_mod.rpc_wifi_scan(ser, timeout_sec=10.0)
             self._networks = networks
@@ -2095,7 +2095,7 @@ class SerialLogFrame(ContentFrame):
         ctk.CTkButton(bot, text="Copy", width=80, command=self._copy_log).grid(row=0, column=3, padx=0, pady=0)
 
     def _setup_improv(self) -> None:
-        """Open IMPROV dialog: get device info, scan WiFi, connect to selected network."""
+        """Open IMPROV dialog: get device info, scan Wi-Fi, connect to selected network."""
         port = self.port_combo.get()
         if not port or port == "Auto" or port.startswith("("):
             messagebox.showwarning("Setup via IMPROV", "Select a specific serial port (not Auto).")
@@ -2463,7 +2463,7 @@ class App(ctk.CTk):
             (SerialLogFrame, "Serial"),
             (USBManageFrame, "USB"),
             (FilesWiFiFrame, "Wi-Fi"),
-            (SDWiFiFrame, "SD (via WiFi)"),
+            (SDWiFiFrame, "SD (via Wi-Fi)"),
             (SettingsFrame, "Settings"),
         ]:
             f = Cls(self.content_container, app=self)

@@ -1,5 +1,5 @@
 """
-IMPROV serial protocol for WiFi provisioning (aligned with RX_FSK logger.cpp).
+IMPROV serial protocol for Wi-Fi provisioning (aligned with RX_FSK logger.cpp).
 Wire format: line-based, each packet = IMPROV\\x01 + type + len + data + checksum + \\n.
 """
 

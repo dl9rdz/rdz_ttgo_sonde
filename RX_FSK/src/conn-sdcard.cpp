@@ -424,9 +424,9 @@ String ConnSDCard::getStatus() {
 	  uint32_t totalSize = (uint32_t)(total / (1024 * 1024));
 	  snprintf(buf, 256, "SD card type: %s [size: %lu MB]. File system: %lu / %lu MB used", cardTypeStr(kind),
 	    (unsigned long)cardSize, (unsigned long)usedSize, (unsigned long)totalSize);
-	  strlcat(buf, "<br><a href=\\\"/sdfiles.html\\\">SD-Card content</a>", 256);
+	  strlcat(buf, "<br><a href=\\\"/files/sd/\\\">SD-Card content</a>", 256);
   }
-  strlcat(buf, "<br><a href=\\\"/sdfiles.html?dir=.int\\\">LittleFS content</a>", 256);
+  strlcat(buf, "<br><a href=\\\"/files/\\\">LittleFS content</a>", 256);
   return String(buf);
 }
 

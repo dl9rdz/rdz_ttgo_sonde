@@ -136,23 +136,21 @@ def list_files(
     """
     List files on device (internal storage). Returns (entries, error_msg).
     Each entry is {"name": str, "dir": 0|1, "size": int?, "ts": str?}.
-    Tries GET files.json?dir=.int; if empty or error, returns static list with a fallback message.
+    Tries GET /file/, then files.json?dir=.int (older firmware); if both are empty or fail,
+    returns static list with a fallback message.
     """
     if dir_path:
         return [], None
-    url = base_url.rstrip("/") + "/files.json?dir=.int"
-    try:
-        r = session.get(url, timeout=10)
-        if r.status_code != 200:
-            return _static_entries(), "Listing not supported by device firmware; showing default file names."
-        data = r.json()
-        if not isinstance(data, list):
-            return _static_entries(), "Listing not supported by device firmware; showing default file names."
-        if not data:
-            return _static_entries(), "Listing not supported by device firmware; showing default file names."
-        return data, None
-    except Exception:
-        return _static_entries(), "Listing not supported by device firmware; showing default file names."
+    for path in ("/file/", "/files.json?dir=.int"):
+        try:
+            r = session.get(base_url.rstrip("/") + path, timeout=10)
+            data = r.json() if r.status_code == 200 else None
+        except Exception:
+            continue
+        if data and isinstance(data, list):
+            # "sd" is the SD card, it has its own tab.
+            return [e for e in data if not (e.get("dir") and e.get("name") == "sd")], None
+    return _static_entries(), "Listing not supported by device firmware; showing default file names."
 
 
 def _static_entries() -> List[dict]:

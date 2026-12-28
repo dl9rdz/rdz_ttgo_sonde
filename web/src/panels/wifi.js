@@ -1,9 +1,9 @@
-import { getJson, putJson, toast } from '../api.js';
+import { getJson, LOGIN_HINT, putJson, toast } from '../api.js';
 
 export function mountWifi(root, ctx) {
   root.innerHTML = `
     <div class="card">
-      <div class="card-title">Wi-Fi networks</div>
+      <h1>Wi-Fi networks</h1>
       <p class="muted">AP config is used in access point mode. Station mode tries all other SSID slots.</p>
       <div class="table-wrap" id="wifi-list"><p class="muted">Loading…</p></div>
     </div>
@@ -16,10 +16,13 @@ export function mountWifi(root, ctx) {
   let statusClass = 'muted';
 
   function syncBar() {
+    /* The firmware drops empty slots, so an empty AP SSID would turn network 1 into the AP. */
+    const apMissing = slots.length > 0 && !slots[0].ssid.trim();
     ctx.setSaveBar({
-      disabled: !dirty,
-      status: statusText,
-      statusClass,
+      disabled: !dirty || apMissing,
+      dirty,
+      status: apMissing ? 'Access point SSID is required' : statusText,
+      statusClass: apMissing ? 'err' : statusClass,
       onSave: doSave,
     });
   }
@@ -83,9 +86,8 @@ export function mountWifi(root, ctx) {
       syncBar();
       await load();
     } catch (e) {
-      if (e.message === 'auth') return;
       dirty = true;
-      statusText = e.message;
+      statusText = e.message === 'auth' ? LOGIN_HINT : escapeHtml(e.message);
       statusClass = 'err';
       syncBar();
     }

@@ -57,7 +57,7 @@ ttgoconfig/
 ├── __main__.py       # Delegates to cli.main() for `python -m ttgoconfig`
 ├── esptool_helper.py # subprocess wrappers around esptool
 ├── firmware.py       # Firmware manifest/download.html fetch and resolution
-├── wifi_ops.py       # HTTP session, login, get/put file, list_files (files.json?dir=.int), file sets
+├── wifi_ops.py       # HTTP session, login, get/put file, list_files (GET /file/), file sets
 ├── sd_ops.py         # SD card directory listing and file fetch over Wi-Fi
 ├── littlefs_helper.py# LittleFS image pack / unpack (littlefs-python API)
 ├── bin_fs_helpers.py # Auto-detect LittleFS vs SPIFFS in .bin; list/read/extract
@@ -144,7 +144,7 @@ A "Save to file" button writes the current log buffer to a user-selected file (A
 "Clear" erases the log. "Copy" copies the full log text to the clipboard.
 
 #### FR-S5b: Setup via IMPROV
-A "Setup via IMPROV" button is placed in the bottom row (left of "Save to file"). It opens a modal dialog that requests device info (name/version), runs a WiFi scan, and lets the user select a network (or enter a custom SSID) and password to provision the device. The dialog uses the IMPROV serial protocol (`improv_serial` module); the serial port is used exclusively during the flow (Serial tab disconnects if connected).
+A "Setup via IMPROV" button is placed in the bottom row (left of "Save to file"). It opens a modal dialog that requests device info (name/version), runs a Wi-Fi scan, and lets the user select a network (or enter a custom SSID) and password to provision the device. The dialog uses the IMPROV serial protocol (`improv_serial` module); the serial port is used exclusively during the flow (Serial tab disconnects if connected).
 
 #### FR-S6: Buffer limit
 The log is trimmed to a configurable maximum number of lines (default 10,000, configurable in Settings).
@@ -192,7 +192,7 @@ Row 1: Host entry (hostname or IP), resolved IP label, "Resolve", "Test connecti
 - In **bin mode**, "Download" is disabled; "Upload" uploads selected files from the .bin to the device (read from image, temp file, PUT, delete temp).
 
 #### FR-W4: Right pane – device files
-"Refresh" fetches the file list via GET `files.json?dir=.int`. If the device returns a non-empty list, that data is shown (names, sizes, dirs). If the response is empty or the request fails (e.g. old firmware), the static default list is shown and the status line displays: "Listing not supported by device firmware; showing default file names." Tree shows files (and directories when present) sorted by extension then name. Selection is used for "Download selected".
+"Refresh" fetches the file list via GET `/file/` (older firmware: `files.json?dir=.int`). The SD card folder `sd` is left out. If the device returns a non-empty list, that data is shown (names, sizes, dirs). If the response is empty or the request fails (e.g. old firmware), the static default list is shown and the status line displays: "Listing not supported by device firmware; showing default file names." Tree shows files (and directories when present) sorted by extension then name. Selection is used for "Download selected".
 
 #### FR-W5: Sync actions (button row below panes)
 - **Change** / **Open .bin** / **Upload to device →** / **← Download** / **Refresh** in one row (equal width).
@@ -207,13 +207,13 @@ Full-width status line below the buttons shows connection status, errors, and pr
 ### 3.5 SD (via Wi-Fi) Tab
 
 #### FR-SD1: Refresh / list
-"Refresh" connects to the device, resolves the host, and GETs `/files.json` with pagination (optional `?dir=<path>`) to list SD card contents. Results are shown in a `ttk.Treeview` with Name and Size columns. While loading, the button is disabled and a placeholder shows status.
+"Refresh" connects to the device, resolves the host, and GETs `/file/sd/` to list SD card contents (older firmware: `/files.json` with pagination, see "Directory listing"). Results are shown in a `ttk.Treeview` with Name and Size columns. While loading, the button is disabled and a placeholder shows status.
 
 #### FR-SD2: Directory navigation
-A ".." row is shown when not at root; double-click ".." or a directory navigates (fetches `/files.json?dir=<path>`). Column headers (Name, Size, Date) are clickable to sort; ".." stays first. Default sort is by date (newest first).
+A ".." row is shown when not at root; double-click ".." or a directory navigates (fetches `/file/sd/<path>/`). Column headers (Name, Size, Date) are clickable to sort; ".." stays first. Default sort is by date (newest first).
 
 #### FR-SD3: Download selected
-"Download selected" downloads the selected file(s) via GET `http://{ip}/sd/{path}` into a user-selected local directory.
+"Download selected" downloads the selected file(s) via GET `http://{ip}/file/sd/{path}` (older firmware: `/sd/{path}`) into a user-selected local directory.
 
 #### FR-SD4: Download all
 "Download all" recursively collects all files under the current SD directory and downloads them all, preserving directory structure.
@@ -354,7 +354,7 @@ ttgoconfig sd [--ttgo HOST] [--user U] [--pass P] fetch PATH [--outdir DIR]
 
 | Action | Behavior |
 |--------|----------|
-| `list [DIR]` | GET `/files.json?dir=DIR`; print entries |
+| `list [DIR]` | GET `/file/sd/DIR/`; print entries |
 | `fetch PATH` | Download file or recursively download directory to `--outdir` (default: cwd) |
 
 ---
@@ -544,7 +544,7 @@ At GUI startup, `set_no_stub_read` and `set_no_stub_write` are called from saved
 
 ### 5.7 SD Card Protocol
 
-**Directory listing:** GET `{base_url}files.json` or `{base_url}files.json?dir={path}`. Response is a JSON array of objects: `[{"name": "foo.txt", "dir": false, "size": 1234}, ...]`. `"dir": true` indicates a subdirectory.
+**Directory listing:** GET `{base_url}file/sd/{path}/` (SD card) or `{base_url}file/` (LittleFS). The trailing slash means folder. If that fails, older firmware is assumed: `{base_url}files.json?dir={path}` with paging (`start=`), and `dir=.int` for LittleFS. Response is a JSON array of objects: `[{"name": "foo.txt", "dir": false, "size": 1234}, ...]`. `"dir": true` indicates a subdirectory.
 
 **File download:** GET `{base_url}sd/{path}`. Response is raw file bytes. Local path mirrors SD path under `outdir`.
 
@@ -645,14 +645,14 @@ Defined in `wifi_ops.FILE_SETS`:
 | Area | Limitation / TODO |
 |------|-------------------|
 | Partition table | Partition table is read from `.bin` images (`partition_table.py`) to find filesystem offset/size. Reading from a live device is not implemented. |
-| IMPROV | "Setup via IMPROV" button is on the **Serial** tab (left of "Save to file"); opens IMPROV dialog (device info, WiFi scan, connect). CLI `improv` subcommand is not implemented. |
+| IMPROV | "Setup via IMPROV" button is on the **Serial** tab (left of "Save to file"); opens IMPROV dialog (device info, Wi-Fi scan, connect). CLI `improv` subcommand is not implemented. |
 | `extractfs` CLI | No `--keep-image` flag (not needed since no temp file is created). |
 | Backup read baud | `read_backup` defaults to `921600` baud (via `DEFAULT_BAUD_READ`). Override with `--baud` on CLI or the esptool read baud rate setting in the GUI. "Use --no-stub" for read is checked by default. |
-| Wi-Fi device list | `wifi_ops.list_files()` calls GET `files.json?dir=.int`; if empty or error, shows static list and status message "Listing not supported by device firmware; showing default file names." |
+| Wi-Fi device list | `wifi_ops.list_files()` calls GET `/file/`, then `files.json?dir=.int` (older firmware); if empty or error, shows static list and status message "Listing not supported by device firmware; showing default file names." |
 | `font` partition | `--part fonts` flash-type option is planned but not implemented. |
 | Filesystem type | Partition is named `spiffs` in the table but contains a LittleFS v2.0 image. The two are incompatible. |
 | `put --kind` CLI | Uploading a named file set via CLI is wired but individual file error reporting is basic. |
-| SD card UI | Treeview with "..", column sort (Name/Size/Date), and paginated `/files.json`; directory navigation by double-click. |
+| SD card UI | Treeview with "..", column sort (Name/Size/Date), `/file/sd/` with fallback to paginated `/files.json`; directory navigation by double-click. |
 | LittleFS version | `unpack_bytes` does not enforce v2.0 disk version on read; `littlefs-python` will mount v2.0 or v2.1. |
 | Temp file cleanup | `downloadfs` always retains the raw image on failure for debugging. |
 | Serial default baud | Default baud for the Serial tab is `115200` when no settings file exists; otherwise the saved `baud_rate` is used. Only the Serial tab combo controls it (no Settings-tab control); the value is saved on app close. |

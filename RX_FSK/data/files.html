@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>rdzTTGOsonde Files</title>
+<meta charset="UTF-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<script>(function(){var t=localStorage.getItem("rdz-theme")||"auto";(t==="light"||t==="dark")&&document.documentElement.setAttribute("data-theme",t)})();</script>
+<link rel="stylesheet" href="./app.c11097f5.css">
+</head>
+<body>
+<div class="app">
+<nav class="nav">
+<a class="nav-item" href="/">← Home</a>
+<span class="nav-item active">Files</span>
+</nav>
+<main class="main">
+<div class="panel">
+<div class="card">
+<h1>Files</h1>
+<p class="muted">Folder: <span id="folder"></span></p>
+<div class="table-wrap">
+<table class="status-table compact" id="fileTable">
+<thead>
+<tr>
+<th>Name</th>
+<th>Size</th>
+<th>Timestamp</th>
+<th class="actions">Actions</th>
+</tr>
+</thead>
+<tbody id="fileBody">
+<tr><td colspan="4" class="muted">Loading…</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</main>
+<footer class="statusbar">
+<div class="statusbar-left"></div>
+<div class="statusbar-right" id="version">rdzTTGOsonde</div>
+</footer>
+</div>
+<div class="modal" id="viewModal">
+<div class="modal-dialog">
+<div class="modal-head">
+<h1 id="viewModalTitle">File</h1>
+<button type="button" id="viewModalClose" class="modal-close" aria-label="Close">&times;</button>
+</div>
+<div class="modal-body" id="viewModalTable"></div>
+</div>
+</div>
+<script>const dir=location.pathname.replace(/^\/files(\.html)?\/?/,"").replace(/([^/])$/,"$1/"),onSd=dir.startsWith("sd/");function formatSize(e){if(e==null||e==="")return"";const t=Number(e);return Number.isFinite(t)?t<1024?t+" B":t<1024*1024?(t/1024).toFixed(1)+" KB":(t/(1024*1024)).toFixed(1)+" MB":String(e)}function escapeHtml(e){return String(e).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}function parseCsv(e){return e.split(/\r?\n/).filter(function(o){return o.length>0}).map(function(o){const l=[];let c="",s=!1;for(let i=0;i<o.length;i++){const r=o[i];if(r==='"'){s=!s;continue}if(!s&&r===","){l.push(c.trim()),c="";continue}c+=r}return l.push(c.trim()),l})}function viewCsv(e,t){const o=document.getElementById("viewModal"),l=document.getElementById("viewModalTitle"),c=document.getElementById("viewModalTable");l.textContent=t,c.innerHTML='<p class="muted">Loading\u2026</p>',c.scrollTop=0,o.classList.add("show"),fetch(e).then(function(s){return s.text()}).then(function(s){const i=parseCsv(s);if(!i.length){c.innerHTML='<p class="muted">Empty file.</p>';return}let r='<div class="table-wrap"><table class="status-table"><tbody>';i.forEach(function(d){r+="<tr>",d.forEach(function(u){r+="<td>"+escapeHtml(u)+"</td>"}),r+="</tr>"}),r+="</tbody></table></div>",c.innerHTML=r}).catch(function(s){c.innerHTML='<p class="err">Error loading file: '+escapeHtml(s.message)+"</p>"})}function sortEntries(e){return e.slice().sort(function(t,o){if(t.dir===1!=(o.dir===1))return t.dir===1?-1:1;const l=new Date(t.ts||0).getTime();return new Date(o.ts||0).getTime()-l})}function renderRow(e,t){const o=document.createElement("tr"),l=document.createElement("td"),c=document.createElement("td"),s=document.createElement("td"),i=document.createElement("td");i.className="actions";const r=document.createElement("a"),d="/file/"+dir+encodeURIComponent(t.name);t.dir===1?(r.href="/files/"+dir+encodeURIComponent(t.name)+"/",r.textContent=t.name+"/"):(r.href=d,r.textContent=t.name),l.appendChild(r),c.textContent=t.dir===1?"\u2014":formatSize(t.size),s.textContent=t.ts||"";function u(n){return n==="last_rx.csv"?!0:n.indexOf("lt_")===0&&n.slice(-4).toLowerCase()===".csv"}function m(n){return n==="mypos.csv"||n==="last_rx.csv"?!1:n.slice(-4).toLowerCase()===".csv"}if(t.dir!==1){if(onSd||t.name.endsWith(".csv")){const n=document.createElement("button");n.type="button",n.className="btn-sm",n.textContent="View",n.onclick=function(){viewCsv(d,t.name)},i.appendChild(n)}if(onSd&&m(t.name)){const n=document.createElement("button");n.type="button",n.className="btn-sm",n.textContent="Add to map",n.onclick=function(){var a=[];try{a=JSON.parse(sessionStorage.getItem("rdzMapOverlay")||"[]"),Array.isArray(a)||(a=[])}catch(f){a=[]}a.indexOf(d)<0&&a.push(d),sessionStorage.setItem("rdzMapOverlay",JSON.stringify(a)),location.href="/#map"},i.appendChild(n)}if(!onSd){const n=document.createElement("button");n.type="button",n.className="btn-sm",n.textContent="Edit",n.onclick=function(){location.href="edit.html?file="+encodeURIComponent(t.name)},i.appendChild(n)}}if(onSd||t.dir!==1&&u(t.name)){const n=document.createElement("button");n.type="button",n.className="btn-sm danger",n.textContent="Delete",n.onclick=function(){confirm('Delete "'+t.name+'"?')&&fetch(d,{method:"DELETE",credentials:"same-origin"}).then(function(a){a.ok||a.status===404?o.remove():a.status===401?location.href="login.html?next="+encodeURIComponent(location.pathname):alert("Delete failed.")}).catch(function(){alert("Error sending request.")})},i.appendChild(n)}o.append(l,c,s,i),e.appendChild(o)}document.getElementById("viewModalClose").onclick=function(){document.getElementById("viewModal").classList.remove("show")},document.getElementById("viewModal").onclick=function(e){e.target.id==="viewModal"&&e.target.classList.remove("show")};let path="/files/",crumbs='<a href="/files/">/</a>';dir.split("/").slice(0,-1).forEach(function(e){path+=e+"/",crumbs+=' <a href="'+escapeHtml(path)+'">'+escapeHtml(decodeURIComponent(e))+"</a> /"}),document.getElementById("folder").innerHTML=crumbs,fetch("/meta.json",{credentials:"same-origin"}).then(function(e){return e.json()}).then(function(e){var t=e.versionId||"";document.getElementById("version").textContent=t?"rdzTTGOsonde "+t:"rdzTTGOsonde"}).catch(function(){});const body=document.getElementById("fileBody");fetch("/file/"+dir).then(function(e){if(e.status===404)throw new Error(dir==="sd/"?"No SD card":"Folder not found");if(!e.ok)throw new Error("HTTP "+e.status);return e.json()}).then(function(e){if(body.innerHTML="",dir){const o=document.createElement("tr");o.innerHTML='<td colspan="4"><a href="/files/'+escapeHtml(dir.replace(/[^/]+\/$/,""))+'">.. parent directory</a></td>',body.appendChild(o)}const t=Array.isArray(e)?sortEntries(e):[];if(!t.length){const o=document.createElement("tr");o.innerHTML='<td colspan="4" class="muted">No files</td>',body.appendChild(o);return}t.forEach(function(o){renderRow(body,o)})}).catch(function(e){body.innerHTML='<tr><td colspan="4" class="err">'+escapeHtml(e.message)+"</td></tr>"});</script>
+</body>
+</html>

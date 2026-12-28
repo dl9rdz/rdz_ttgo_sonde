@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <title>rdzTTGOSonde Login</title>
+  <title>rdzTTGOsonde Login</title>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
@@ -21,6 +21,7 @@
 <body>
   <div class="app">
     <nav class="nav">
+      <a class="nav-item" id="back" href="/">← Back</a>
       <span class="nav-item active">Login</span>
     </nav>
     <main class="main">
@@ -44,14 +45,31 @@
     </main>
     <footer class="statusbar">
       <div class="statusbar-left"></div>
-      <div class="statusbar-right" id="login-foot">rdzTTGOsonde</div>
+      <div class="statusbar-right" id="version">rdzTTGOsonde</div>
     </footer>
   </div>
   <script>
+    /* Back: to the previous page of this device, else Home (href). */
+    document.getElementById('back').onclick = function (ev) {
+      var nav = window.navigation;
+      if (nav ? nav.canGoBack : history.length > 1 && document.referrer.indexOf(location.origin + '/') === 0) {
+        ev.preventDefault();
+        history.back();
+      }
+    };
     function setLoginStatus(text) {
       var el = document.getElementById('login-status');
       el.textContent = text || '';
       el.hidden = !text;
+    }
+    /* ?next=: the page to open after the login. Only pages of this device are accepted. */
+    var next = new URLSearchParams(location.search).get('next');
+    function nextUrl() {
+      try {
+        var u = new URL(next || '/', location.origin);
+        if (u.origin === location.origin && u.protocol === location.protocol) return u.href;
+      } catch (e) { /* not a valid address */ }
+      return '/';
     }
     async function computeHash(event) {
       event.preventDefault();
@@ -81,7 +99,7 @@
           body: new URLSearchParams({ user: username, preauth: preauth, auth: auth })
         });
         if (r.ok) {
-          location.href = '/index.html';
+          location.replace(nextUrl());
           return;
         }
         var msg = (await r.text()).trim();
@@ -97,8 +115,17 @@
         var metaRes = await fetch('/meta.json', { credentials: 'same-origin' });
         if (!metaRes.ok) return;
         var meta = await metaRes.json();
+        if (next && meta.level >= 2) {
+          /* Already logged in, for example in another tab. */
+          location.replace(nextUrl());
+          return;
+        }
+        var user = /(?:^|; )SESSION=([^:;]+)/.exec(document.cookie);
+        if (next && user && meta.level < 2) {
+          setLoginStatus('User "' + user[1] + '" has no admin rights. Log in as another user to continue.');
+        }
         var id = meta.versionId || '';
-        document.getElementById('login-foot').textContent = id ? ('rdzTTGOsonde ' + id) : 'rdzTTGOsonde';
+        document.getElementById('version').textContent = id ? ('rdzTTGOsonde ' + id) : 'rdzTTGOsonde';
       } catch (e) { /* version line is optional */ }
     }
     document.addEventListener('DOMContentLoaded', initLogin);

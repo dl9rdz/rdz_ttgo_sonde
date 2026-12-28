@@ -1,5 +1,5 @@
 """
-rdzTTGOsonde Flasher – SD card over Wi‑Fi (files.json, sd/ path).
+rdzTTGOsonde Flasher – SD card over Wi‑Fi (/file/sd/; older firmware: files.json, /sd/).
 
 Shared by GUI and CLI. Uses same session/auth as wifi_ops.
 """
@@ -15,9 +15,26 @@ def list_dir(
     session: Any, base_url: str, dir_path: str = ""
 ) -> Tuple[List[dict], Optional[str]]:
     """
-    GET /files.json in pages with optional dir and start=...
+    List an SD card folder: GET /file/sd/<dir>/, or /files.json on older firmware.
     Return (all_entries, error_msg).
     """
+    path = urllib.parse.quote(dir_path.strip("/"))
+    url = base_url.rstrip("/") + "/file/sd/" + (path + "/" if path else "")
+    try:
+        r = session.get(url, timeout=8)
+        if r.status_code == 200:
+            data = r.json()
+            if isinstance(data, list):
+                return data, None
+    except Exception:
+        pass
+    return _list_dir_old(session, base_url, dir_path)
+
+
+def _list_dir_old(
+    session: Any, base_url: str, dir_path: str
+) -> Tuple[List[dict], Optional[str]]:
+    """Older firmware: GET /files.json in pages with optional dir and start=..."""
     base = base_url.rstrip("/") + "/files.json"
     all_entries: List[dict] = []
     start = 0
@@ -73,7 +90,7 @@ def fetch_paths_to_dir(
     progress_cb: Optional[Any] = None,
 ) -> Tuple[int, List[str]]:
     """
-    Download each path via GET base_url + "sd/" + path into outdir.
+    Download each path via GET base_url + "file/sd/" + path (older firmware: "sd/" + path) into outdir.
     progress_cb(current_index, total) optional.
     Returns (saved_count, list of error strings).
     """
@@ -82,7 +99,9 @@ def fetch_paths_to_dir(
     total = len(paths)
     for i, path in enumerate(paths):
         try:
-            r = session.get(base_url + "sd/" + urllib.parse.quote(path), timeout=15)
+            r = session.get(base_url + "file/sd/" + urllib.parse.quote(path), timeout=15)
+            if r.status_code != 200:
+                r = session.get(base_url + "sd/" + urllib.parse.quote(path), timeout=15)
             if r.status_code != 200:
                 errors.append("%s: HTTP %s" % (path, r.status_code))
                 if progress_cb and total:

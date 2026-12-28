@@ -1,14 +1,14 @@
-import { postJson, toast } from '../api.js';
+import { postJson, toast, toLogin } from '../api.js';
 
 /** @type {Record<string, {main: string, sub?: string}>} */
 const LABELS = {
   rx: { main: 'Short', sub: 'Receiver / next frequency' },
   scan: { main: 'Double', sub: 'Scanner' },
   spec: { main: 'Medium', sub: 'Spectrum' },
-  wifi: { main: 'Long', sub: 'Wi-Fi screen' },
+  wifi: { main: 'Long', sub: 'Restart Wi-Fi' },
   rx2: { main: 'Short', sub: 'Next screen' },
   scan2: { main: 'Double' },
-  spec2: { main: 'Medium' },
+  spec2: { main: 'Medium', sub: 'Mute LED' },
   wifi2: { main: 'Long' },
   rinex: { main: 'Update RS92 RINEX eph' },
   format: { main: 'Format SD card' },
@@ -26,7 +26,7 @@ export function mountControl(root, ctx) {
 
   root.innerHTML = `
     <div class="card">
-      <div class="card-title">Remote control</div>
+      <h1>Remote control</h1>
       <p class="muted">Same actions as the physical buttons on the device.</p>
       <div id="ctl-groups"></div>
       <p id="ctl-status" class="muted"></p>
@@ -122,7 +122,10 @@ export function mountControl(root, ctx) {
       status.className = 'ok';
       toast('Command sent');
     } catch (e) {
-      if (e.message === 'auth') return;
+      if (e.message === 'auth') {
+        toLogin();
+        return;
+      }
       /* Network error on reboot (e.g. older firmware restarting before it answers): wait anyway. */
       if (cmd === 'reboot' && e instanceof TypeError) {
         waitForReboot();

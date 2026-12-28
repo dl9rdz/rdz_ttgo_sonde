@@ -1,4 +1,4 @@
-import { getJson, postForm } from '../api.js';
+import { getJson, LOGIN_HINT, postForm, toast } from '../api.js';
 
 function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -6,7 +6,7 @@ function escapeHtml(s) {
 
 const CFGS = [
   ['', 'General configuration', 'https://github.com/dl9rdz/rdz_ttgo_sonde/wiki/General-configuration'],
-  ['wifi', 'Wifi mode (0=off, 1=client, 2=AP, 3=client or AP, 4=client-noscan)'],
+  ['wifi', 'Wi-Fi mode (0=off, 1=client, 2=AP, 3=client or AP, 4=client-noscan)'],
   ['mdnsname', 'Network mDNS name'],
   ['ephftp', 'FTP server for ephemeris data (RS92 decoder)'],
   ['debug', 'Debug level (0=err/1=warn/2=info/3=all;+10=color)'],
@@ -176,10 +176,6 @@ function formParams(root) {
   return params;
 }
 
-function snapshot(root) {
-  return JSON.stringify(formParams(root));
-}
-
 function buttonValue(raw) {
   const n = parseInt(raw, 10);
   if (!Number.isFinite(n) || n === -1) return { value: raw == null ? '' : String(raw), touch: false };
@@ -194,20 +190,62 @@ function screenNote(data) {
   return [`Using ${file}`, ...lines].join('\n');
 }
 
+/* Symbol images 24 x 24 px, 16 per row, starting at '!'. Table '/' is image 0, all others
+   (table '\\' or an overlay character) image 1. */
+const APRS_SPRITE = 'https://rdzsonde.org/aprs/aprs-symbols-24-';
+const APRS_DEFAULT = '/`/('; /* fixed, chase; same as in Sonde.cpp */
+
+/** Shows the symbol sym (table + code) in the button el, no symbol if invalid. Without internet,
+    el stays hidden. */
+function showAprsSymbol(el, sym) {
+  const index = sym.length === 2 ? sym.charCodeAt(1) - 33 : -1;
+  el.dataset.sym = sym;
+  const img = new Image();
+  img.onload = () => {
+    if (el.dataset.sym !== sym) return; /* changed meanwhile */
+    el.querySelector('i').style.background = index < 0 || index > 93 ? ''
+      : `url(${img.src}) ${-24 * (index % 16)}px ${-24 * Math.floor(index / 16)}px`;
+    el.hidden = false;
+  };
+  img.src = `${APRS_SPRITE}${sym[0] === '/' ? 0 : 1}.png`;
+}
+
+/** Lets the user pick a symbol: a button (Fixed, Chase) opens the symbol images in the row 'picker',
+    a click on a symbol there writes it to 'input'. */
+function initAprsPicker(input, buttons, picker) {
+  let pos = 0; /* of the symbol in the input value: 0 = fixed, 2 = chase */
+  buttons.forEach((btn, i) => btn.addEventListener('click', () => {
+    picker.hidden = !picker.hidden && pos === 2 * i;
+    pos = 2 * i;
+    picker.querySelector('p').textContent = `Select symbol: ${btn.textContent}`;
+  }));
+  picker.querySelectorAll('img').forEach((img, table) => {
+    img.src = `${APRS_SPRITE}${table}.png`;
+    img.addEventListener('click', (ev) => {
+      const size = img.clientWidth / 16;
+      const index = 16 * Math.floor(ev.offsetY / size) + Math.floor(ev.offsetX / size);
+      if (index > 93) return;
+      const old = input.value + APRS_DEFAULT.slice(input.value.length);
+      input.value = old.slice(0, pos) + '/\\'[table] + String.fromCharCode(33 + index) + old.slice(pos + 2, 4);
+      input.dispatchEvent(new Event('input'));
+      picker.hidden = true;
+    });
+  });
+}
+
 export function mountConfig(root, ctx) {
   let alive = true;
-  let baseline = '';
 
   root.innerHTML = `
     <div class="card">
-      <h2>Config</h2>
+      <h1>Config</h1>
       <div id="config-body"><p class="muted">Loading…</p></div>
     </div>`;
 
   const body = root.querySelector('#config-body');
 
-  function mark() {
-    const dirty = snapshot(root) !== baseline;
+  /* Any edit enables Save, also one that restores the old value. */
+  function setDirty(dirty) {
     ctx.setSaveBar({
       disabled: !dirty,
       status: dirty ? 'Unsaved changes' : '',
@@ -236,33 +274,50 @@ export function mountConfig(root, ctx) {
           <label class="cfg-touch"><input type="checkbox" data-key="${escapeHtml(key)}"${pin.touch ? ' checked' : ''}> Touch</label>
         </td></tr>`);
       } else {
-        rows.push(`<tr><td class="cfg-name">${escapeHtml(item[1])}</td><td><input type="text" data-key="${escapeHtml(key)}" value="${escapeHtml(raw)}"></td></tr>`);
+        const preview = key === 'tcp.beaconsym'
+          ? '<div id="aprs-preview"><button type="button" class="btn-sm" hidden>Fixed <i class="aprs-sym"></i></button> <button type="button" class="btn-sm" hidden>Chase <i class="aprs-sym"></i></button></div>'
+          : '';
+        rows.push(`<tr><td class="cfg-name">${escapeHtml(item[1])}</td><td><input type="text" data-key="${escapeHtml(key)}" value="${escapeHtml(raw)}">${preview}</td></tr>`);
+      }
+      if (key === 'tcp.beaconsym') {
+        rows.push('<tr id="aprs-picker" hidden><td colspan="2"><p></p><img alt=""> <img alt=""></td></tr>');
       }
       if (key === 'display') {
         rows.push(`<tr><td class="cfg-note" colspan="2">${escapeHtml(screenNote(data))}</td></tr>`);
       }
     }
     body.innerHTML = `<table class="form"><tbody>${rows.join('')}</tbody></table>`;
-    baseline = snapshot(root);
-    body.querySelectorAll('input').forEach((el) => el.addEventListener('input', mark));
-    body.querySelectorAll('input[type="checkbox"]').forEach((el) => el.addEventListener('change', mark));
-    mark();
+    const symInput = body.querySelector('input[data-key="tcp.beaconsym"]');
+    const [fixed, chase] = body.querySelectorAll('#aprs-preview button');
+    const showSymbols = () => {
+      showAprsSymbol(fixed, symInput.value.slice(0, 2));
+      showAprsSymbol(chase, symInput.value.slice(2, 4));
+    };
+    symInput.addEventListener('input', showSymbols);
+    showSymbols();
+    initAprsPicker(symInput, [fixed, chase], body.querySelector('#aprs-picker'));
+    body.querySelectorAll('input').forEach((el) => el.addEventListener('input', () => setDirty(true)));
+    body.querySelectorAll('input[type="checkbox"]').forEach((el) => el.addEventListener('change', () => setDirty(true)));
+    setDirty(false);
   }
 
   async function save() {
     if (!duplicateWarning(root)) return;
     ctx.setSaveBar({ disabled: true, status: 'Saving…', statusClass: 'muted', onSave: save });
+    let saved = false;
     try {
       await postForm('/config.html', formParams(root));
+      saved = true;
       if (!alive) return;
       ctx.setSaveBar({ disabled: true, status: 'Saved', statusClass: 'ok', onSave: save });
+      toast('Config saved');
       const data = await getJson('/config.json');
       if (alive) render(data);
     } catch (err) {
-      if (!alive || err.message === 'auth') return;
+      if (!alive || (saved && err.message === 'auth')) return;
       ctx.setSaveBar({
         disabled: false,
-        status: err.message === 'HTTP 401' ? 'Login required' : 'Save failed',
+        status: err.message === 'auth' ? LOGIN_HINT : 'Save failed',
         statusClass: 'err',
         onSave: save,
       });
@@ -276,7 +331,7 @@ export function mountConfig(root, ctx) {
       if (alive) render(data);
     })
     .catch((err) => {
-      if (!alive) return;
+      if (!alive || err.message === 'auth') return;
       body.innerHTML = `<p class="err">${escapeHtml(err.message || 'Load failed')}</p>`;
     });
 

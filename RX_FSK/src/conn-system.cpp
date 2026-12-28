@@ -72,7 +72,7 @@ String ConnSystem::getStatus() {
   p = strlen(buf);
   snprintf(buf+p, 1024-p, "<br>%s, Uptime: ", nowstr);
   appendUptime(buf, 1024, uptime);
-  strlcat(buf, ", WiFi uptime: ", 1024);
+  strlcat(buf, ", Wi-Fi uptime: ", 1024);
   appendUptime(buf, 1024, uptime - netup_time);
   appendBatt(buf, 1024);
   p = strlen(buf);

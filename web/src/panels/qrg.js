@@ -1,4 +1,4 @@
-import { getJson, postForm, toast } from '../api.js';
+import { getJson, LOGIN_HINT, postForm, toast } from '../api.js';
 
 const STYPES = [
   ['4', 'RS41'],
@@ -9,10 +9,11 @@ const STYPES = [
 ];
 
 export function mountQrg(root, ctx) {
+  const readOnly = ctx.readOnly();
   root.innerHTML = `
     <div class="card">
-      <div class="card-title">QRG channels</div>
-      <p class="muted">Active channels are scanned / decoded. Save writes qrg.txt on the device.</p>
+      <h1>QRG channels</h1>
+      <p class="muted">Active channels are scanned / decoded.${readOnly ? '' : ' Save writes qrg.txt on the device.'}</p>
       <div class="table-wrap" id="qrg-table"><p class="muted">Loading…</p></div>
     </div>
   `;
@@ -23,6 +24,10 @@ export function mountQrg(root, ctx) {
   let statusClass = 'muted';
 
   function syncBar() {
+    if (readOnly) {
+      ctx.setLoginBar();
+      return;
+    }
     ctx.setSaveBar({
       disabled: !dirty,
       status: statusText,
@@ -61,6 +66,7 @@ export function mountQrg(root, ctx) {
     html += '</tbody></table>';
     tableHost.innerHTML = html;
     tableHost.querySelectorAll('input, select').forEach((el) => {
+      el.disabled = readOnly;
       el.addEventListener('input', () => setDirty(true));
       el.addEventListener('change', () => setDirty(true));
     });
@@ -102,9 +108,8 @@ export function mountQrg(root, ctx) {
       syncBar();
       await load();
     } catch (e) {
-      if (e.message === 'auth') return;
       dirty = true;
-      statusText = e.message;
+      statusText = e.message === 'auth' ? LOGIN_HINT : escapeHtml(e.message);
       statusClass = 'err';
       syncBar();
     }

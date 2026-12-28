@@ -1,54 +1,14 @@
 <!DOCTYPE html>
 <html class="livemap-page">
 <head>
-  <title>rdzTTGOSonde Server LiveMap</title>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <!-- After Leaflet so map chrome overrides win; ?v= busts long-lived style.css cache. -->
-  <link rel="stylesheet" type="text/css" href="style.css?v=map11" />
-  <script>
-    var mapcenter=[48,13];
-    // HTTPS helper that may call geolocation. Must not be the ESP32 itself.
-    var phoneGpsUrl='https://rdzsonde.org/locate';
-    try {
-      if (window.parent !== window) document.documentElement.classList.add('embedded');
-    } catch (e) {
-      document.documentElement.classList.add('embedded');
-    }
-    try {
-      var theme = null;
-      if (window.parent !== window) {
-        theme = window.parent.document.documentElement.getAttribute('data-theme') ||
-          window.parent.localStorage.getItem('rdz-theme');
-      } else {
-        theme = localStorage.getItem('rdz-theme');
-      }
-      if (theme && theme !== 'auto') document.documentElement.setAttribute('data-theme', theme);
-    } catch (e2) {}
-  </script>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://unpkg.com/leaflet.marker.slideto@0.3.0/Leaflet.Marker.SlideTo.js"></script>
+<title>rdzTTGOsonde Server LiveMap</title>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+<link rel="stylesheet" href="./app.c11097f5.css" id="app-css">
+<script>var mapcenter=[48,13],phoneGpsUrl="https://rdzsonde.org/locate";try{window.parent!==window&&document.documentElement.classList.add("embedded")}catch(e){document.documentElement.classList.add("embedded")}try{var theme=null;window.parent!==window?theme=window.parent.document.documentElement.getAttribute("data-theme")||window.parent.localStorage.getItem("rdz-theme"):theme=localStorage.getItem("rdz-theme"),theme&&theme!=="auto"&&document.documentElement.setAttribute("data-theme",theme)}catch(e){}</script>
 </head>
 <body class="livemap-page">
-  <div id="map"></div>
-  <script>
-    fetch('/status.json')
-      .then(function (r) { return r.json(); })
-      .then(function (d) {
-        if (d && d.meta && Array.isArray(d.meta.mapCenter) && d.meta.mapCenter.length >= 2) {
-          mapcenter = d.meta.mapCenter;
-        }
-        if (d && d.meta && d.meta.versionName && d.meta.versionId) {
-          window.rdzClientSoftware = d.meta.versionName + '/' + d.meta.versionId;
-        }
-      })
-      .catch(function () {})
-      .finally(function () {
-        var s = document.createElement('script');
-        s.src = 'livemap.js?v=map23';
-        document.body.appendChild(s);
-      });
-  </script>
+<div id="map"></div>
+<script>(function(){var a="https://unpkg.com/leaflet",i=document.getElementById("map");function r(t,e){return new Promise(function(c,l){var n=document.createElement(t);n.onload=c,n.onerror=l,t==="link"?(n.rel="stylesheet",n.href=e):n.src=e,document.head.insertBefore(n,document.getElementById("app-css"))})}function o(){i.innerHTML='<div class="panel panel-narrow"><div class="card"><h1>Map not available</h1><p>The map needs an internet connection.</p><div class="link-buttons"><a class="button primary" href="livemap.html">Retry</a><a class="button" href="/" target="_top">Home</a></div></div></div>'}var s=setTimeout(o,8e3);Promise.all([r("link",a+"@1.9.4/dist/leaflet.css"),r("script",a+"@1.9.4/dist/leaflet.js").then(function(){return r("script",a+".marker.slideto@0.3.0/Leaflet.Marker.SlideTo.js")}),fetch("/status.json").then(function(t){return t.json()}).then(function(t){var e=t&&t.meta||{};Array.isArray(e.mapCenter)&&e.mapCenter.length>=2&&(mapcenter=e.mapCenter),e.versionName&&e.versionId&&(window.rdzClientSoftware=e.versionName+"/"+e.versionId)}).catch(function(){})]).then(function(){return clearTimeout(s),i.innerHTML="",r("script","livemap.8c955414.js").catch(function(){return r("script","./livemap.js")})}).catch(function(){clearTimeout(s),o()})})();</script>
 </body>
 </html>

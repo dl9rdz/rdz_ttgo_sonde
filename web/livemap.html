@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html class="livemap-page">
+<head>
+  <title>rdzTTGOsonde Server LiveMap</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+  <!-- App and map styles; rewritten to app.<hash>.css. Leaflet's CSS is inserted before it. -->
+  <link rel="stylesheet" href="./app.css" id="app-css">
+  <script>
+    var mapcenter=[48,13];
+    // HTTPS helper that may call geolocation. Must not be the ESP32 itself.
+    var phoneGpsUrl='https://rdzsonde.org/locate';
+    try {
+      if (window.parent !== window) document.documentElement.classList.add('embedded');
+    } catch (e) {
+      document.documentElement.classList.add('embedded');
+    }
+    try {
+      var theme = null;
+      if (window.parent !== window) {
+        theme = window.parent.document.documentElement.getAttribute('data-theme') ||
+          window.parent.localStorage.getItem('rdz-theme');
+      } else {
+        theme = localStorage.getItem('rdz-theme');
+      }
+      if (theme && theme !== 'auto') document.documentElement.setAttribute('data-theme', theme);
+    } catch (e2) {}
+  </script>
+</head>
+<body class="livemap-page">
+  <div id="map"></div>
+  <script>
+    // Leaflet comes from a CDN. Load it from here (not with tags in <head>), so that a missing
+    // or hanging internet connection gives a message instead of a blank page.
+    (function () {
+      var cdn = 'https://unpkg.com/leaflet';
+      var mapEl = document.getElementById('map');
+
+      function load(tag, url) {
+        return new Promise(function (ok, fail) {
+          var el = document.createElement(tag);
+          el.onload = ok;
+          el.onerror = fail;
+          if (tag === 'link') {
+            el.rel = 'stylesheet';
+            el.href = url;
+          } else {
+            el.src = url;
+          }
+          document.head.insertBefore(el, document.getElementById('app-css'));
+        });
+      }
+
+      function noMap() {
+        mapEl.innerHTML = '<div class="panel panel-narrow"><div class="card"><h1>Map not available</h1>' +
+          '<p>The map needs an internet connection.</p>' +
+          '<div class="link-buttons"><a class="button primary" href="livemap.html">Retry</a>' +
+          '<a class="button" href="/" target="_top">Home</a></div></div></div>';
+      }
+
+      var timer = setTimeout(noMap, 8000);
+      Promise.all([
+        load('link', cdn + '@1.9.4/dist/leaflet.css'),
+        load('script', cdn + '@1.9.4/dist/leaflet.js').then(function () {
+          return load('script', cdn + '.marker.slideto@0.3.0/Leaflet.Marker.SlideTo.js');
+        }),
+        fetch('/status.json')
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var meta = (d && d.meta) || {};
+            if (Array.isArray(meta.mapCenter) && meta.mapCenter.length >= 2) mapcenter = meta.mapCenter;
+            if (meta.versionName && meta.versionId) {
+              window.rdzClientSoftware = meta.versionName + '/' + meta.versionId;
+            }
+          })
+          .catch(function () {})
+      ]).then(function () {
+        // Also after a late answer: replaces the message.
+        clearTimeout(timer);
+        mapEl.innerHTML = '';
+        // The build rewrites 'livemap.js' to livemap.<hash>.js. Firmware that does not know this
+        // name yet (OTA stopped after the file system part) gets the plain './livemap.js'.
+        return load('script', 'livemap.js').catch(function () { return load('script', './livemap.js'); });
+      }).catch(function () {
+        clearTimeout(timer);
+        noMap();
+      });
+    })();
+  </script>
+</body>
+</html>

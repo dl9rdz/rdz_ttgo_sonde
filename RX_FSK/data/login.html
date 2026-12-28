@@ -1,107 +1,45 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <title>rdzTTGOSonde Login</title>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
-  <link rel="icon" href="data:,">
-  <script>
-  (function () {
-    var mode = localStorage.getItem('rdz-theme') || 'auto';
-    if (mode === 'light' || mode === 'dark') {
-      document.documentElement.setAttribute('data-theme', mode);
-    }
-  })();
-  </script>
-  <script src="sha256.min.js"></script>
-  <!-- href rewritten to hashed app.*.css by web/scripts/copy-to-data.mjs to force reload after changes -->
-  <link rel="stylesheet" href="./app.03a0e74f.css">
+<title>rdzTTGOsonde Login</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<script>(function(){var t=localStorage.getItem("rdz-theme")||"auto";(t==="light"||t==="dark")&&document.documentElement.setAttribute("data-theme",t)})();</script>
+<script src="sha256.min.js"></script>
+<link rel="stylesheet" href="./app.c11097f5.css">
 </head>
 <body>
-  <div class="app">
-    <nav class="nav">
-      <span class="nav-item active">Login</span>
-    </nav>
-    <main class="main">
-      <div class="panel panel-narrow">
-        <div class="card">
-          <h1>Login</h1>
-          <form id="loginForm" action="/login.html" method="POST" onsubmit="computeHash(event)">
-            <div class="field">
-              <label for="user">Username</label>
-              <input type="text" id="user" name="user" required autocomplete="username">
-            </div>
-            <div class="field">
-              <label for="pass">Password</label>
-              <input type="password" id="pass" name="pass" required autocomplete="current-password">
-            </div>
-            <button type="submit" class="primary btn-block">Login</button>
-            <p id="login-status" class="err" hidden></p>
-          </form>
-        </div>
-      </div>
-    </main>
-    <footer class="statusbar">
-      <div class="statusbar-left"></div>
-      <div class="statusbar-right" id="login-foot">rdzTTGOsonde</div>
-    </footer>
-  </div>
-  <script>
-    function setLoginStatus(text) {
-      var el = document.getElementById('login-status');
-      el.textContent = text || '';
-      el.hidden = !text;
-    }
-    async function computeHash(event) {
-      event.preventDefault();
-      setLoginStatus('');
-      var username = document.getElementById('user').value;
-      var password = document.getElementById('pass').value;
-      var btn = event.target.querySelector('button[type="submit"]');
-      btn.disabled = true;
-      try {
-        /* Fetch the one-time preauth token only now: it expires 60 s after issue. */
-        var preRes = await fetch('/preauth', { credentials: 'same-origin', cache: 'no-store' });
-        if (!preRes.ok) {
-          /* 503: all login slots hold live sessions (message includes the wait time). */
-          var err = await preRes.json().catch(function () { return {}; });
-          setLoginStatus(err.error || ('HTTP ' + preRes.status));
-          return;
-        }
-        var pre = await preRes.json();
-        if (!pre.preauth) throw new Error('preauth');
-        var preauth = pre.preauth;
-        document.getElementById('pass').value = '';
-        var auth = sha256(username + ':' + preauth + ':' + password);
-        var r = await fetch('/login.html', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ user: username, preauth: preauth, auth: auth })
-        });
-        if (r.ok) {
-          location.href = '/index.html';
-          return;
-        }
-        var msg = (await r.text()).trim();
-        setLoginStatus(msg || ('HTTP ' + r.status));
-      } catch (e) {
-        setLoginStatus('The device was not reached.');
-      } finally {
-        btn.disabled = false;
-      }
-    }
-    async function initLogin() {
-      try {
-        var metaRes = await fetch('/meta.json', { credentials: 'same-origin' });
-        if (!metaRes.ok) return;
-        var meta = await metaRes.json();
-        var id = meta.versionId || '';
-        document.getElementById('login-foot').textContent = id ? ('rdzTTGOsonde ' + id) : 'rdzTTGOsonde';
-      } catch (e) { /* version line is optional */ }
-    }
-    document.addEventListener('DOMContentLoaded', initLogin);
-  </script>
+<div class="app">
+<nav class="nav">
+<a class="nav-item" id="back" href="/">← Back</a>
+<span class="nav-item active">Login</span>
+</nav>
+<main class="main">
+<div class="panel panel-narrow">
+<div class="card">
+<h1>Login</h1>
+<form id="loginForm" action="/login.html" method="POST" onsubmit="computeHash(event)">
+<div class="field">
+<label for="user">Username</label>
+<input type="text" id="user" name="user" required autocomplete="username">
+</div>
+<div class="field">
+<label for="pass">Password</label>
+<input type="password" id="pass" name="pass" required autocomplete="current-password">
+</div>
+<button type="submit" class="primary btn-block">Login</button>
+<p id="login-status" class="err" hidden></p>
+</form>
+</div>
+</div>
+</main>
+<footer class="statusbar">
+<div class="statusbar-left"></div>
+<div class="statusbar-right" id="version">rdzTTGOsonde</div>
+</footer>
+</div>
+<script>document.getElementById("back").onclick=function(e){var t=window.navigation;(t?t.canGoBack:history.length>1&&document.referrer.indexOf(location.origin+"/")===0)&&(e.preventDefault(),history.back())};function setLoginStatus(e){var t=document.getElementById("login-status");t.textContent=e||"",t.hidden=!e}var next=new URLSearchParams(location.search).get("next");function nextUrl(){try{var e=new URL(next||"/",location.origin);if(e.origin===location.origin&&e.protocol===location.protocol)return e.href}catch(t){}return"/"}async function computeHash(e){e.preventDefault(),setLoginStatus("");var t=document.getElementById("user").value,r=document.getElementById("pass").value,n=e.target.querySelector('button[type="submit"]');n.disabled=!0;try{var a=await fetch("/preauth",{credentials:"same-origin",cache:"no-store"});if(!a.ok){var s=await a.json().catch(function(){return{}});setLoginStatus(s.error||"HTTP "+a.status);return}var i=await a.json();if(!i.preauth)throw new Error("preauth");var c=i.preauth;document.getElementById("pass").value="";var l=sha256(t+":"+c+":"+r),o=await fetch("/login.html",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({user:t,preauth:c,auth:l})});if(o.ok){location.replace(nextUrl());return}var u=(await o.text()).trim();setLoginStatus(u||"HTTP "+o.status)}catch(d){setLoginStatus("The device was not reached.")}finally{n.disabled=!1}}async function initLogin(){try{var e=await fetch("/meta.json",{credentials:"same-origin"});if(!e.ok)return;var t=await e.json();if(next&&t.level>=2){location.replace(nextUrl());return}var r=/(?:^|; )SESSION=([^:;]+)/.exec(document.cookie);next&&r&&t.level<2&&setLoginStatus('User "'+r[1]+'" has no admin rights. Log in as another user to continue.');var n=t.versionId||"";document.getElementById("version").textContent=n?"rdzTTGOsonde "+n:"rdzTTGOsonde"}catch(a){}}document.addEventListener("DOMContentLoaded",initLogin);</script>
 </body>
 </html>

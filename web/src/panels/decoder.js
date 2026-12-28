@@ -1,10 +1,11 @@
-import { getJson, postJson, toast } from '../api.js';
+import { getJson, postJson, startPolling, toast, toLogin } from '../api.js';
 
 const POLL_MS = 1000;
 const POLL_SLACK_MS = 80;
 const STALE_SEC = 5;
 
-export function mountDecoder(root) {
+export function mountDecoder(root, ctx) {
+  const readOnly = ctx.readOnly();
   root.innerHTML = `
     <div class="decoder-modes">
       <button type="button" data-cmd="rx">Decoder / Next frequency</button>
@@ -19,8 +20,10 @@ export function mountDecoder(root) {
   `;
 
   root.querySelectorAll('.decoder-modes button').forEach((btn) => {
+    btn.disabled = readOnly;
     btn.addEventListener('click', () => sendMode(btn));
   });
+  if (readOnly) ctx.setLoginBar('Login to enable control');
 
   async function sendMode(btn) {
     const cmd = btn.dataset.cmd;
@@ -29,7 +32,10 @@ export function mountDecoder(root) {
       await postJson('/control', { cmd });
       toast('Command sent');
     } catch (e) {
-      if (e.message === 'auth') return;
+      if (e.message === 'auth') {
+        toLogin();
+        return;
+      }
       toast(e.message, 'err');
     } finally {
       btn.disabled = false;
@@ -47,10 +53,8 @@ export function mountDecoder(root) {
   let cards = {};
   let placeholderCh = null;
   let currentCh = null;
-  let abort = null;
-  let pollTimer = null;
+  let lastPoll = 0;
   let ageTimer = null;
-  let stopped = false;
 
   function esc(s) {
     if (s == null) return '';
@@ -378,25 +382,22 @@ export function mountDecoder(root) {
     return wait;
   }
 
-  async function poll() {
-    if (stopped) return;
-    if (abort) abort.abort();
-    abort = new AbortController();
+  async function poll(signal) {
+    /* After a longer pause (hidden tab) ask for everything again, not only the changes. */
+    if (Date.now() - lastPoll > 10 * POLL_MS) lastNow = null;
+    lastPoll = Date.now();
     let url = '/decoder.json';
     if (lastNow != null) url += '?since=' + lastNow;
-    let delay = POLL_MS;
     try {
-      const data = await getJson(url, { signal: abort.signal });
+      const data = await getJson(url, { signal });
       apply(data);
-      delay = nextPollDelay(data);
+      return nextPollDelay(data);
     } catch (err) {
-      if (err.name === 'AbortError' || err.message === 'auth') return;
+      if (err.name === 'AbortError' || err.message === 'auth') return POLL_MS;
       lastNow = null;
       statusText.textContent = 'Connection error — retrying…';
       statusEl.className = 'decoder-status state-disabled';
-      delay = POLL_MS;
-    } finally {
-      if (!stopped) pollTimer = setTimeout(poll, delay);
+      return POLL_MS;
     }
   }
 
@@ -404,12 +405,10 @@ export function mountDecoder(root) {
     Object.keys(cards).forEach((k) => renderCard(Number(k)));
     sortCards();
   }, 1000);
-  poll();
+  const polling = startPolling(poll);
 
   return () => {
-    stopped = true;
-    if (pollTimer) clearTimeout(pollTimer);
-    if (ageTimer) clearInterval(ageTimer);
-    if (abort) abort.abort();
+    polling.stop();
+    clearInterval(ageTimer);
   };
 }

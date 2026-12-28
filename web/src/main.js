@@ -1,5 +1,5 @@
 import './style.css';
-import { getJson, sessionUser } from './api.js';
+import { getJson, loginUrl, sessionUser, toLogin } from './api.js';
 import { applyTheme } from './theme.js';
 import { mountHome } from './panels/home.js';
 import { mountDecoder } from './panels/decoder.js';
@@ -11,25 +11,40 @@ import { mountConfig } from './panels/config.js';
 applyTheme();
 
 let saveAction = null;
+/* Unsaved changes: the Save button is enabled, or the panel says so (opts.dirty). */
+let dirty = false;
 
 const ctx = {
   meta: null,
   onMetaPaint: null,
-  onMeta(meta) {
-    ctx.meta = meta || ctx.meta;
-    if (typeof ctx.onMetaPaint === 'function') ctx.onMetaPaint();
-    /* Refresh auth bar version text if visible. */
-    if (!saveAction) paintAuthBar();
+  /** True if the current user must not change settings. Old firmware sends no level: the
+      server then answers 401 where needed. */
+  readOnly() {
+    return !!ctx.meta && ctx.meta.level < 2;
   },
-  /** @param {null|{disabled?:boolean,status?:string,statusClass?:string,onSave:Function}} opts */
+  onMeta(meta) {
+    /* Merge: the meta part of /status.json has no "level". */
+    ctx.meta = { ...ctx.meta, ...meta };
+    if (typeof ctx.onMetaPaint === 'function') ctx.onMetaPaint();
+    paintAuth();
+    if (!saveAction) paintVersionBar();
+  },
+  /** @param {null|{disabled?:boolean,dirty?:boolean,status?:string,statusClass?:string,onSave:Function}} opts */
   setSaveBar(opts) {
     if (!opts) {
       saveAction = null;
-      paintAuthBar();
+      dirty = false;
+      paintVersionBar();
       return;
     }
     saveAction = opts.onSave || null;
+    dirty = opts.dirty ?? !opts.disabled;
     paintSaveBar(opts);
+  },
+  /** Login button in place of the Save button. */
+  setLoginBar(label = 'Login to edit') {
+    saveAction = () => { location.href = loginUrl(); };
+    paintSaveBar({ disabled: false, label });
   },
 };
 
@@ -52,43 +67,69 @@ const mounts = {
   control: (el) => mountControl(el, ctx),
 };
 
+/* Panels that need admin rights. */
+const PROTECTED = ['control', 'wifi', 'config'];
+
 let unmount = null;
+let current = null;
 const mapFrame = panels.map.querySelector('iframe');
 
-function paintAuthBar() {
-  const left = document.getElementById('bar-left');
-  const right = document.getElementById('bar-right');
+/** Top right: user name and Logout, or Login. Empty if the device needs no login. */
+function paintAuth() {
+  const el = document.getElementById('nav-auth');
   const user = sessionUser();
-  left.innerHTML = user
-    ? `<span class="bar-user">${user}</span> <a href="/logout">Logout</a>`
-    : `<a class="button primary bar-save" href="login.html">Login</a>`;
-  const ver = (ctx.meta && (ctx.meta.versionId || ctx.meta.fullId)) || '';
-  right.textContent = ver ? `rdzTTGOsonde ${ver}` : 'rdzTTGOsonde';
+  if (user) {
+    el.innerHTML = '<span class="nav-user"></span> <a class="nav-item" href="/logout">Logout</a>';
+    el.querySelector('.nav-user').textContent = user;
+  } else if (ctx.meta && !(ctx.meta.level >= 2)) {
+    el.innerHTML = `<a class="nav-item" href="${loginUrl()}">Login</a>`;
+  } else {
+    el.innerHTML = '';
+  }
 }
 
-function paintSaveBar({ disabled = true, status = '', statusClass = 'muted' } = {}) {
+function paintVersionBar() {
+  const id = (ctx.meta && ctx.meta.versionId) || '';
+  document.getElementById('bar-left').innerHTML = '';
+  document.getElementById('bar-right').innerHTML = '<span id="version"></span>';
+  document.getElementById('version').textContent = id ? `rdzTTGOsonde ${id}` : 'rdzTTGOsonde';
+}
+
+function paintSaveBar({ disabled = true, status = '', statusClass = 'muted', label = 'Save changes' } = {}) {
   const left = document.getElementById('bar-left');
   const right = document.getElementById('bar-right');
   let btn = document.getElementById('bar-save');
   if (!btn) {
-    left.innerHTML = '<button type="button" class="primary bar-save" id="bar-save">Save changes</button>';
+    left.innerHTML = '<button type="button" class="primary bar-save" id="bar-save"></button>';
     btn = document.getElementById('bar-save');
     btn.onclick = () => {
       if (typeof saveAction === 'function') saveAction();
     };
   }
+  btn.textContent = label;
   btn.disabled = !!disabled;
   right.innerHTML = `<span class="status-msg ${statusClass}">${status || ''}</span>`;
 }
 
 function setNav(name) {
   document.querySelectorAll('.nav-item[data-panel]').forEach((el) => {
-    el.classList.toggle('active', el.dataset.panel === name);
+    const active = el.dataset.panel === name;
+    el.classList.toggle('active', active);
+    if (active) document.getElementById('nav-title').textContent = el.textContent;
   });
+}
+
+function needsLogin(name) {
+  return PROTECTED.includes(name) && ctx.readOnly();
 }
 
 function show(name) {
   if (!panels[name]) name = 'home';
+  if (needsLogin(name)) {
+    toLogin();
+    return;
+  }
+  current = name;
   if (unmount) {
     unmount();
     unmount = null;
@@ -109,8 +150,9 @@ function show(name) {
     unmount = mounts[name](panels[name], ctx) || null;
   }
 
-  /* Form panels that own the save bar already called setSaveBar; others get auth. */
-  if (!saveAction) paintAuthBar();
+  /* Form panels that own the save bar already called setSaveBar; others show the version. */
+  if (!saveAction) paintVersionBar();
+  paintAuth();
 
   const main = document.querySelector('.main');
   const fixed = name === 'map';
@@ -118,6 +160,13 @@ function show(name) {
 
   setNav(name);
   document.getElementById('nav').classList.remove('open');
+}
+
+/** Asks before unsaved changes are lost. */
+function leaveOk() {
+  if (dirty && !confirm('Discard unsaved changes?')) return false;
+  dirty = false;
+  return true;
 }
 
 function routeFromHash() {
@@ -131,13 +180,41 @@ document.getElementById('nav-toggle').onclick = () => {
 
 document.querySelectorAll('.nav-item[data-panel]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    location.hash = btn.dataset.panel;
+    document.getElementById('nav').classList.remove('open');
+    const name = btn.dataset.panel;
+    if (name === current || !leaveOk()) return;
+    /* Leave the address alone when going to the login page: after Back, browsers may restore
+       this page with the changed address, and the next click would not cause a hashchange. */
+    if (needsLogin(name)) location.href = loginUrl(`#${name}`);
+    else if (location.hash === `#${name}`) show(name);
+    else location.hash = name;
   });
 });
 
-window.addEventListener('hashchange', routeFromHash);
+window.addEventListener('hashchange', () => {
+  if (leaveOk()) routeFromHash();
+  /* Browser Back: the address has already changed, add the page we stay on again. */
+  else history.pushState(null, '', `#${current}`);
+});
 
-paintAuthBar();
+/* Leaving the web GUI: reload, close, Logout. */
+window.addEventListener('beforeunload', (ev) => {
+  if (dirty) ev.preventDefault();
+});
+
+/* Back button after a login: the browser may restore this page with the old level. */
+window.addEventListener('pageshow', (ev) => {
+  if (!ev.persisted) return;
+  const wasReadOnly = ctx.readOnly();
+  getJson('/meta.json')
+    .then((data) => {
+      ctx.onMeta(data);
+      if (wasReadOnly && !ctx.readOnly()) routeFromHash();
+    })
+    .catch(() => {});
+});
+
+paintVersionBar();
 getJson('/meta.json')
   .then((data) => ctx.onMeta(data))
   .catch(() =>

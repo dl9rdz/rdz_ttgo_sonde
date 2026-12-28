@@ -211,28 +211,8 @@ int readLine(Stream &stream, char *buffer, int maxlen) {
 }
 
 
-const String sondeTypeSelect(int activeType) {
-  String sts = "";
-  for (int i = 0; i < NSondeTypes; i++) {
-    sts += "<option value=\"";
-    sts += sondeTypeLongStr[i];
-    sts += "\"";
-    if (activeType == i) {
-      sts += " selected";
-    }
-    sts += ">";
-    sts += sondeTypeLongStr[i];
-    sts += "</option>";
-  }
-  return sts;
-}
-
-
-//trying to work around
-//"assertion "heap != NULL && "free() target pointer is outside heap areas"" failed:"
-// which happens if request->send is called in createQRGForm!?!??
-char message[10240 * 3 - 2048]; //needs to be large enough for all forms (not checked in code)
-// QRG form is currently about 24kb with 100 entries
+// Shared scratch buffer for the JSON replies and the config/QRG POST body.
+char message[10240 * 3 - 2048];
 
 ///////////////////////// Functions for Reading / Writing QRG list from/to qrg.txt
 
@@ -283,27 +263,6 @@ void setupChannelList() {
   }
   file.close();
   sonde.listReloadMs = millis();
-}
-
-const char *HTMLHEAD = "<!DOCTYPE html><html><head> <meta charset=\"UTF-8\"> <link rel=\"stylesheet\" type=\"text/css\" href=\"style.css\">";
-void HTMLBODY_OS(char *ptr, const char *which, const char *onsubmit) {
-  strcat(ptr, "<body><form class=\"wrapper\" action=\"");
-  strcat(ptr, which);
-  if(onsubmit) {
-     strcat(ptr, "\" onsubmit=\"");
-     strcat(ptr, onsubmit);
-  }
-  strcat(ptr, "\" method=\"post\"><div class=\"content\">");
-}
-void HTMLBODY(char *ptr, const char *which) { HTMLBODY_OS(ptr, which, NULL); }
-void HTMLBODYEND(char *ptr) {
-  strcat(ptr, "</div></form></body></html>");
-}
-void HTMLSAVEBUTTON(char *ptr) {
-  strcat(ptr, "</div><div class=\"footer\"><input type=\"submit\" class=\"save\" value=\"Save changes\"/>"
-         "<span class=\"ttgoinfo\">rdzTTGOserver ");
-  strcat(ptr, version_id);
-  strcat(ptr, "</span>");
 }
 
 const char *getQRGAsJson() {
@@ -381,27 +340,6 @@ const char *handleControlJson(const char *body)
   return runControlCmd(cmd);
 }
 
-const char *createQRGForm() {
-  char *ptr = message;
-  strcpy(ptr, HTMLHEAD);
-  strcat(ptr, "<script src=\"rdz.js\"></script></head>");
-  HTMLBODY(ptr, "qrg.html");
-  //strcat(ptr, "<body><form class=\"wrapper\" action=\"qrg.html\" method=\"post\"><div class=\"content\"><table><tr><th>ID</th><th>Active</th><th>Freq</th><th>Launchsite</th><th>Mode</th></tr>");
-  strcat(ptr, "<script>\nvar qrgs = [];\n");
-  for (int i = 0; i < sonde.config.maxsonde; i++) {
-    SondeInfo *si = &sonde.sondeList[i];
-    sprintf(ptr + strlen(ptr), "qrgs.push([%d, \"%.3f\", \"%s\", \"%c\"]);\n", si->active, si->freq, si->launchsite, sondeTypeChar[si->type] );
-  }
-  strcat(ptr, "</script>\n");
-  strcat(ptr, "<div id=\"divTable\"></div>");
-  strcat(ptr, "<script> qrgTable() </script>\n");
-  //</div><div class=\"footer\"><input type=\"submit\" class=\"update\" value=\"Update\"/>");
-  HTMLSAVEBUTTON(ptr);
-  HTMLBODYEND(ptr);
-  LOG_D(TAG, "QRG form: size=%d bytes\n", strlen(message));
-  return message;
-}
-
 const char *handleQRGPost(void) {
   char label[10];
   // parameters: a_i, f_1, t_i  (active/frequency/type)
@@ -439,70 +377,6 @@ const char *handleQRGPost(void) {
 /////////////////// Wi-Fi network list (owned by NetMgr)
 
 #define MAX_WIFI 10
-
-// copy string, replacing '"' with '&quot;'
-// max string length is 31 characters
-const String quoteString(const char *s) {
-   char buf[6*32];
-   uint16_t i = 0, o = 0;
-   int len = strlen(s);
-   if(len>31) len=31;
-   while(i<len) {
-      if(s[i]=='"') { strcpy(buf+o, "&quot;"); o+=6; }
-      else buf[o++] = s[i];
-      i++;
-   }
-   buf[o] = 0;
-   return String(buf);
-}
-
-const char *createWIFIForm() {
-  char *ptr = message;
-  char tmp[4];
-  strcpy(ptr, HTMLHEAD);
-  strcat(ptr, "<script src=\"rdz.js\"></script></head>");
-  HTMLBODY(ptr, "wifi.html");
-  strcat(ptr, "<table><tr><th>Nr</th><th>SSID</th><th>Password</th></tr>");
-  int n = netmgr.count();
-  for (int i = 0; i < MAX_WIFI; i++) {
-    String pw = i < n ? quoteString( netmgr.password(i) ) : "";
-    sprintf(tmp, "%d", i);
-    sprintf(ptr + strlen(ptr), "<tr><td>%s</td><td><input name=\"S%d\" type=\"text\" value=\"%s\"/></td>"
-            "<td><input name=\"P%d\" type=\"text\" value=\"%s\"/></td>",
-            i == 0 ? "<b>AP</b>" : tmp,
-            i + 1, i < n ? netmgr.ssid(i) : "",
-            i + 1, pw.c_str() );
-  }
-  strcat(ptr, "</table><script>footer()</script>");
-  HTMLSAVEBUTTON(ptr);
-  HTMLBODYEND(ptr);
-  LOG_D(TAG, "WIFI form: size=%d bytes\n", strlen(message));
-  return message;
-}
-
-const char *handleWIFIPost(void) {
-  char label[10];
-  File f = LittleFS.open("/networks.txt", "w");
-  if (!f) {
-    LOG_E(TAG, "Error while opening '/networks.txt' for writing");
-    return "Error while opening '/networks.txt' for writing";
-  }
-  LOG_D(TAG, "Handling post request");
-  for (int i = 1; i <= MAX_WIFI; i++) {
-    snprintf(label, 10, "S%d", i);
-    const char *sstr = formGet(label);
-    if (!sstr) continue;
-    snprintf(label, 10, "P%d", i);
-    const char *pstr = formGet(label);
-    if (!pstr) continue;
-    if (strlen(sstr) == 0) continue;
-    LOG_D(TAG, "Processing S=%s, P=%s\n", sstr, pstr);
-    f.printf("%s\n%s\n", sstr, pstr);
-  }
-  f.close();
-  netmgr.reload();
-  return "";
-}
 
 const char *getWifiAsJson(void)
 {
@@ -669,7 +543,7 @@ const char *createDecoderJson(bool use_since, uint32_t since) {
     state = "disabled";
     const char *label = "Idle";
     switch (mainState) {
-      case ST_WIFISCAN: label = "WiFi scan"; break;
+      case ST_WIFISCAN: label = "Wi-Fi scan"; break;
       case ST_UPDATE: label = "Update"; break;
       case ST_TOUCHCALIB: label = "Touch calib"; break;
       case ST_RINEX_UPDATE: label = "RINEX update"; break;
@@ -936,83 +810,6 @@ struct st_configitems config_list[] = {
 
 const int N_CONFIG = (sizeof(config_list) / sizeof(struct st_configitems));
 
-/* JS string literal embedded in an HTML <script> (cf.set("...") on /config.html).
- * Intentionally NOT json_escape(): it must also escape '<' so a value cannot close the script tag. */
-static void js_string_in_html(char *dst, const char *src) {
-  char *p = dst + strlen(dst);
-  if (!src) src = "";
-  for (; *src; src++) {
-    unsigned char c = (unsigned char)*src;
-    if (c == '"' || c == '\\') {
-      *p++ = '\\';
-      *p++ = (char)c;
-    } else if (c == '<') {
-      memcpy(p, "\\u003c", 6);
-      p += 6;
-    } else if (c < 0x20) {
-      p += sprintf(p, "\\u%04x", c);
-    } else {
-      *p++ = (char)c;
-    }
-  }
-  *p = 0;
-}
-
-const char *createConfigForm() {
-  char *ptr = message;
-  strcpy(ptr, HTMLHEAD);
-  strcat(ptr, "<script src=\"rdz.js\"></script></head>");
-  HTMLBODY_OS(ptr, "config.html", "return checkForDuplicates()");
-  strcat(ptr, "<div id=\"cfgtab\"></div>");
-  strcat(ptr, "<script src=\"cfg.js\"></script>");
-  strcat(ptr, "<script>\n");
-  sprintf(ptr + strlen(ptr), "var scr=\"Using /screens%d.txt", Display::getScreenIndex(sonde.config.screenfile));
-  for (int i = 0; i < disp.nLayouts; i++) {
-    sprintf(ptr + strlen(ptr), "<br>%d=%s", i, disp.layouts[i].label);
-  }
-  strcat(ptr, "\";\n");
-  strcat(ptr, "var cf=new Map();\n");
-  for (int i = 0; i < N_CONFIG; i++) {
-    sprintf(ptr + strlen(ptr), "cf.set(\"%s\", \"", config_list[i].name);
-    switch (config_list[i].type) {
-      case -4:
-      case -3:
-      case -2:
-      case 0:
-        sprintf(ptr + strlen(ptr), "%d", *(int *)config_list[i].data);
-        LOG_D(TAG, "Config for %s is %d\n", config_list[i].name, *(int *)config_list[i].data);
-        break;
-      case -6: // list
-        {
-          int8_t *l = (int8_t *)config_list[i].data;
-          if (*l == -1) strcat(ptr, "0");
-          else {
-            sprintf(ptr + strlen(ptr), "%d", l[0]);
-            l++;
-          }
-          while (*l != -1) {
-            sprintf(ptr + strlen(ptr), ",%d", *l);
-            l++;
-          }
-        }
-        break;
-      case -7: // double
-        if (!isnan(*(double *)config_list[i].data))
-          sprintf(ptr + strlen(ptr), "%.8g", *(double *)config_list[i].data);
-        break;
-      default: // string
-        js_string_in_html(ptr, (char *)config_list[i].data);
-    }
-    strcat(ptr, "\");\n");
-  }
-  strcat(ptr, "configTable();\n </script>");
-  strcat(ptr, "<script>footer()</script>");
-  HTMLSAVEBUTTON(ptr);
-  HTMLBODYEND(ptr);
-  LOG_D(TAG, "Config form: size=%d bytes\n", strlen(message));
-  return message;
-}
-
 static int configRawValue(int i, char *dst, int cap)
 {
   if (cap < 1) return -1;
@@ -1132,68 +929,9 @@ const char *handleConfigPost(void) {
   return "";
 }
 
-const char *ctrlid[] = {"rx", "scan", "spec", "wifi", "rx2", "scan2", "spec2", "wifi2",
-#if FEATURE_RS92
-	"rinex",
-#endif
-#if FEATURE_SDCARD
-	"format",
-#endif
-        "reboot"};
-
-const char *ctrllabel[] = {"Receiver/next freq. (short keypress)", "Scanner (double keypress)", "Spectrum (medium keypress)", "WiFi (long keypress)",
-                           "Button 2/next screen (short keypress)", "Button 2 (double keypress)", "Button 2 (medium keypress)", "Button 2 (long keypress)",
-#if FEATURE_RS92
-                           "Update RS92 RINEX eph",
-#endif
-#if FEATURE_SDCARD
-			   "Format SD Card",
-#endif
-			   "Reboot"
-                          };
-
-const char *createControlForm() {
-  char *ptr = message;
-  strcpy(ptr, HTMLHEAD);
-  strcat(ptr, "</head>");
-  HTMLBODY(ptr, "control.html");
-  for (int i = 0; i < sizeof(ctrllabel)/sizeof((ctrllabel)[0]); i++) {
-    strcat(ptr, "<input class=\"ctlbtn\" type=\"submit\" name=\"");
-    strcat(ptr, ctrlid[i]);
-    strcat(ptr, "\" value=\"");
-    strcat(ptr, ctrllabel[i]);
-    strcat(ptr, "\"></input>");
-    if (i == 3 || i == 7 ) {
-      strcat(ptr, "<p></p>");
-    }
-  }
-  strcat(ptr, "</div><div class=\"footer\"><span></span>"
-         "<span class=\"ttgoinfo\">rdzTTGOserver ");
-  strcat(ptr, version_id);
-  strcat(ptr, "</span>");
-  HTMLBODYEND(ptr);
-  LOG_I(TAG, "Control form: size=%d bytes\n", strlen(message));
-  return message;
-}
-
-
-const char *handleControlPost(void) {
-  LOG_D(TAG, "Handling control post request");
-  int params = formCount();
-  for (int i = 0; i < params; i++) {
-    const char *param = formNameAt(i);
-    if (!param) continue;
-    LOG_D(TAG, "Contral post: %s\n", param);
-    (void)runControlCmd(param);
-  }
-  return "";
-}
-
 /* IDF httpd entry points  */
 const char *httpdHandleQRGPost(void) { return handleQRGPost(); }
-const char *httpdHandleWIFIPost(void) { return handleWIFIPost(); }
 const char *httpdHandleConfigPost(void) { return handleConfigPost(); }
-const char *httpdHandleControlPost(void) { return handleControlPost(); }
 const char *httpdGetWifiAsJson(void) { return getWifiAsJson(); }
 const char *httpdHandleWifiJsonPut(const char *body) { return handleWifiJsonPut(body); }
 const char *httpdHandleControlJson(const char *body) { return handleControlJson(body); }
@@ -1222,16 +960,17 @@ const char *createUpdateJson(void) {
 const char *createUpdateForm(void) {
   return
     "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
-    "<link rel=stylesheet href=style.css><title>Updating…</title></head><body>"
+    "<link rel=stylesheet href=app.css><title>Updating…</title></head><body>"
     "<div class=card style=\"max-width:28rem;margin:2rem auto;padding:1rem\">"
-    "<h1>Firmware update</h1><p id=st>Starting…</p><pre id=dt style=\"white-space:pre-wrap\"></pre></div>"
+    "<h1>Firmware update</h1><p id=st>Starting…</p><pre id=dt style=\"white-space:pre-wrap\"></pre>"
+    "<p id=bk hidden><a href=/upd.html>← Back</a></p></div>"
     "<script>"
     "var seen=0;"
     "function tick(){"
     "fetch('/update.json',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.json()}).then(function(d){"
     "var p=d.phase||'idle',el=document.getElementById('st'),dt=document.getElementById('dt'),lines=[];"
     "if(p==='starting'||p==='fs'||p==='flash'||p==='reboot')seen=1;"
-    "if(p==='error'){el.textContent=d.msg||'Update failed';dt.textContent='';return;}"
+    "if(p==='error'){el.textContent=d.msg||'Update failed';dt.textContent='';document.getElementById('bk').hidden=false;return;}"
     "if(p==='idle'){if(seen){location.href='/';return;}el.textContent='Starting…';}"
     "else if(p==='reboot')el.textContent='Rebooting…';"
     "else if(p==='starting')el.textContent='Starting…';"
@@ -1694,7 +1433,7 @@ static char text[40];
 static const char *action2text(uint8_t action) {
   if (action == ACT_DISPLAY_DEFAULT) return "Default Display";
   if (action == ACT_DISPLAY_SPECTRUM) return "Spectrum Display";
-  if (action == ACT_DISPLAY_WIFI) return "Wifi Scan Display";
+  if (action == ACT_DISPLAY_WIFI) return "Wi-Fi Scan Display";
   if (action == ACT_NEXTSONDE) return "Go to next sonde";
   if (action == ACT_PREVSONDE) return "presonde (not implemented)";
   if (action == ACT_RINEX_UPDATE) return "update RINEX eph data";
@@ -1790,10 +1529,10 @@ void loopDecoder() {
     }
   }
 
-  // wifi active and good packet received => send packet
+  // Wi-Fi active and good packet received => send packet
   SondeInfo *s = &sonde.sondeList[rxtask.receiveSonde];
   if ((res & 0xff) == 0) {
-    /* Local LittleFS history does not need WiFi. */
+    /* Local LittleFS history does not need Wi-Fi. */
     if (s->d.validID && VALIDPOS(s->d.validPos))
       sondeHistUpdate(s);
   }
@@ -2061,7 +1800,7 @@ void loopTouchCalib() {
   }
 }
 
-/* Wifi modes (config.wifi):
+/* Wi-Fi modes (config.wifi):
  * 0: off
  * 1/3: station (sync wait), AP+STA fallback on failure
  * 2: AP only
@@ -2095,17 +1834,17 @@ void loopWifiScan() {
   netmgr.reload();
 
   if (mode == 2 || mode == 5) {
-    disp.rdis->drawString(0, 0, "WiFi...");
+    disp.rdis->drawString(0, 0, "Wi-Fi...");
     disp.rdis->drawString(0, dispys * 2, "AP");
     if (netmgr.count() > 0)
       disp.rdis->drawString(0, dispys * 3, netmgr.ssid(0));
   } else if (mode == 4) {
-    disp.rdis->drawString(0, 0, "WiFi...");
+    disp.rdis->drawString(0, 0, "Wi-Fi...");
     disp.rdis->drawString(0, dispys * 2, "Direct");
     if (netmgr.count() > 1)
       disp.rdis->drawString(0, dispys * 3, netmgr.ssid(1));
   } else {
-    disp.rdis->drawString(0, 0, "WiFi Scan...");
+    disp.rdis->drawString(0, 0, "Wi-Fi Scan...");
   }
 
   netmgr.start(mode, sonde.config.mdnsname);
@@ -2133,7 +1872,7 @@ void loopWifiScan() {
     if (st == NetStatus::Uplink) {
       char ip[24];
       if (netmgr.ipv4(ip, sizeof(ip))) {
-        LOG_I(TAG, "WiFi connected, IP %s", ip);
+        LOG_I(TAG, "Wi-Fi connected, IP %s", ip);
         sonde.setIP(ip, false);
         sonde.updateDisplayIP();
       }
@@ -2176,7 +1915,7 @@ void loopWifiScan() {
   }
 
   /* Timeout: background continues inside netmgr */
-  LOG_W(TAG, "WiFi startup wait timed out, continuing in background");
+  LOG_W(TAG, "Wi-Fi startup wait timed out, continuing in background");
   initialMode();
 }
 
@@ -2300,6 +2039,10 @@ void execOTA() {
     strncpy(fnstr, fn, 16);
     fnstr[16] = 0;
     disp.rdis->drawString(0, 2 * dispys, fnstr);
+    if (len == 0) {  // size 0: file no longer exists in this version (REMOVED_FILES in makefsupdate.py)
+      if (LittleFS.exists(fn) && !LittleFS.remove(fn)) LOG_W(TAG, "Cannot delete %s\n", fn);
+      continue;
+    }
     File f = LittleFS.open(fn, FILE_WRITE);  // closed by its destructor, also on return
     if (!f) {
       client.stop();

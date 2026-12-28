@@ -92,7 +92,7 @@ if len(sys.argv)<=2:
   print("or:    ",sys.argv[0]," uploadfs directory");
   print("\n",
         "     screens is screens1.txt, screens2.txt, screens3.txt");
-  print("     networks is networks.txt (Wifi ssid and password)")
+  print("     networks is networks.txt (Wi-Fi ssid and password)")
   print("     qrg is qrg.txt (List with scan frequencies)")
   print("     all is screens + network + qrg")
   print("     --user/--pass for authenticated device (challenge-response login)")

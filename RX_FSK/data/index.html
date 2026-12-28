@@ -1,45 +1,45 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
-  <title>rdzTTGOSonde</title>
-  <link rel="icon" href="data:,">
-  <script defer src="./app.86be302d.js"></script>
-  <link rel="stylesheet" href="./app.03a0e74f.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>rdzTTGOsonde</title>
+<link rel="icon" href="data:,">
+<script defer src="./app.d35f793b.js"></script>
+<link rel="stylesheet" href="./app.c11097f5.css">
 </head>
 <body>
-  <div id="app" class="app">
-    <nav class="nav" id="nav">
-      <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu">☰</button>
-      <div class="nav-items">
-        <button type="button" class="nav-item active" data-panel="home">Home</button>
-        <button type="button" class="nav-item" data-panel="decoder">Decoder</button>
-        <button type="button" class="nav-item" data-panel="map">Map</button>
-        <button type="button" class="nav-item" data-panel="control">Control</button>
-        <button type="button" class="nav-item" data-panel="qrg">QRG</button>
-        <button type="button" class="nav-item" data-panel="wifi">WiFi</button>
-        <button type="button" class="nav-item" data-panel="config">Config</button>
-      </div>
-    </nav>
-
-    <main class="main">
-      <section id="panel-home" class="panel active"></section>
-      <section id="panel-decoder" class="panel" hidden></section>
-      <section id="panel-map" class="panel panel-fill" hidden>
-        <iframe class="fill-frame" title="Live map" src=""></iframe>
-      </section>
-      <section id="panel-control" class="panel" hidden></section>
-      <section id="panel-qrg" class="panel" hidden></section>
-      <section id="panel-wifi" class="panel" hidden></section>
-      <section id="panel-config" class="panel" hidden></section>
-    </main>
-
-    <footer class="statusbar" id="statusbar">
-      <div class="statusbar-left" id="bar-left"></div>
-      <div class="statusbar-right" id="bar-right"></div>
-    </footer>
-  </div>
+<div id="app" class="app">
+<nav class="nav" id="nav">
+<button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu">☰</button>
+<span class="nav-title" id="nav-title"></span>
+<div class="nav-items">
+<button type="button" class="nav-item active" data-panel="home">Home</button>
+<button type="button" class="nav-item" data-panel="decoder">Decoder</button>
+<button type="button" class="nav-item" data-panel="map">Map</button>
+<button type="button" class="nav-item" data-panel="control">Control</button>
+<button type="button" class="nav-item" data-panel="qrg">QRG</button>
+<button type="button" class="nav-item" data-panel="wifi">Wi-Fi</button>
+<button type="button" class="nav-item" data-panel="config">Config</button>
+</div>
+<div class="nav-auth" id="nav-auth"></div>
+</nav>
+<main class="main">
+<section id="panel-home" class="panel active"></section>
+<section id="panel-decoder" class="panel" hidden></section>
+<section id="panel-map" class="panel panel-fill" hidden>
+<iframe class="fill-frame" title="Live map" src=""></iframe>
+</section>
+<section id="panel-control" class="panel" hidden></section>
+<section id="panel-qrg" class="panel" hidden></section>
+<section id="panel-wifi" class="panel" hidden></section>
+<section id="panel-config" class="panel" hidden></section>
+</main>
+<footer class="statusbar" id="statusbar">
+<div class="statusbar-left" id="bar-left"></div>
+<div class="statusbar-right" id="bar-right"></div>
+</footer>
+</div>
 </body>
 </html>

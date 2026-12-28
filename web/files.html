@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <title>rdzTTGOSonde SD card</title>
+  <title>rdzTTGOsonde Files</title>
   <meta charset="UTF-8">
+  <!-- The page is served at /files/<folder>/ -->
+  <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:,">
@@ -21,12 +23,13 @@
   <div class="app">
     <nav class="nav">
       <a class="nav-item" href="/">← Home</a>
-      <span class="nav-item active">SD card</span>
+      <span class="nav-item active">Files</span>
     </nav>
     <main class="main">
       <div class="panel">
         <div class="card">
-          <div class="card-title" id="sd-heading">SD card: /</div>
+          <h1>Files</h1>
+          <p class="muted">Folder: <span id="folder"></span></p>
           <div class="table-wrap">
             <table class="status-table compact" id="fileTable">
               <thead>
@@ -47,14 +50,14 @@
     </main>
     <footer class="statusbar">
       <div class="statusbar-left"></div>
-      <div class="statusbar-right" id="sd-foot">rdzTTGOsonde</div>
+      <div class="statusbar-right" id="version">rdzTTGOsonde</div>
     </footer>
   </div>
 
   <div class="modal" id="viewModal">
     <div class="modal-dialog">
       <div class="modal-head">
-        <h2 id="viewModalTitle">File</h2>
+        <h1 id="viewModalTitle">File</h1>
         <button type="button" id="viewModalClose" class="modal-close" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" id="viewModalTable"></div>
@@ -62,21 +65,9 @@
   </div>
 
   <script>
-    const params = new URLSearchParams(window.location.search);
-    const dir = params.get('dir') || '';
-    const pdir = dir ? dir + '/' : '';
-    const internal = dir === '.int' || dir.startsWith('.int/');
-
-    function internalFileParam(fileName) {
-      const full = pdir + fileName;
-      return full.startsWith('.int/') ? full.slice('.int/'.length) : fileName;
-    }
-
-    function parentDir(d) {
-      if (!d) return '';
-      const i = d.lastIndexOf('/');
-      return i < 0 ? '' : d.slice(0, i);
-    }
+    /* URL-encoded folder with trailing slash. '' is LittleFS, 'sd/' the SD card, 'sd/2612/' a folder on it. */
+    const dir = location.pathname.replace(/^\/files(\.html)?\/?/, '').replace(/([^/])$/, '$1/');
+    const onSd = dir.startsWith('sd/');
 
     function formatSize(n) {
       if (n === undefined || n === null || n === '') return '';
@@ -111,7 +102,7 @@
       });
     }
 
-    function viewCsv(path, title) {
+    function viewCsv(url, title) {
       const modal = document.getElementById('viewModal');
       const titleEl = document.getElementById('viewModalTitle');
       const tableEl = document.getElementById('viewModalTable');
@@ -119,7 +110,7 @@
       tableEl.innerHTML = '<p class="muted">Loading…</p>';
       tableEl.scrollTop = 0;
       modal.classList.add('show');
-      fetch('/sd/' + path)
+      fetch(url)
         .then(function (r) { return r.text(); })
         .then(function (text) {
           const rows = parseCsv(text);
@@ -161,11 +152,12 @@
       actionCell.className = 'actions';
 
       const link = document.createElement('a');
+      const fileUrl = '/file/' + dir + encodeURIComponent(file.name);
       if (file.dir === 1) {
-        link.href = 'sdfiles.html?dir=' + encodeURIComponent(pdir + file.name);
+        link.href = '/files/' + dir + encodeURIComponent(file.name) + '/';
         link.textContent = file.name + '/';
       } else {
-        link.href = '/sd/' + pdir + file.name;
+        link.href = fileUrl;
         link.textContent = file.name;
       }
       nameCell.appendChild(link);
@@ -182,57 +174,58 @@
       }
 
       if (file.dir !== 1) {
-        if (!internal) {
+        if (onSd || file.name.endsWith('.csv')) {
           const viewBtn = document.createElement('button');
           viewBtn.type = 'button';
           viewBtn.className = 'btn-sm';
           viewBtn.textContent = 'View';
-          viewBtn.onclick = function () { viewCsv(pdir + file.name, file.name); };
+          viewBtn.onclick = function () { viewCsv(fileUrl, file.name); };
           actionCell.appendChild(viewBtn);
         }
 
-        if (!internal && isTrackCsv(file.name)) {
+        if (onSd && isTrackCsv(file.name)) {
           const mapBtn = document.createElement('button');
           mapBtn.type = 'button';
           mapBtn.className = 'btn-sm';
           mapBtn.textContent = 'Add to map';
           mapBtn.onclick = function () {
-            var path = '/sd/' + pdir + file.name;
             var list = [];
             try {
               list = JSON.parse(sessionStorage.getItem('rdzMapOverlay') || '[]');
               if (!Array.isArray(list)) list = [];
             } catch (e) { list = []; }
-            if (list.indexOf(path) < 0) list.push(path);
+            if (list.indexOf(fileUrl) < 0) list.push(fileUrl);
             sessionStorage.setItem('rdzMapOverlay', JSON.stringify(list));
             location.href = '/#map';
           };
           actionCell.appendChild(mapBtn);
         }
 
-        if (internal) {
+        if (!onSd) {
           const editBtn = document.createElement('button');
           editBtn.type = 'button';
           editBtn.className = 'btn-sm';
           editBtn.textContent = 'Edit';
-          const editName = internalFileParam(file.name);
           editBtn.onclick = function () {
-            location.href = 'edit.html?file=' + encodeURIComponent(editName);
+            location.href = 'edit.html?file=' + encodeURIComponent(file.name);
           };
           actionCell.appendChild(editBtn);
         }
       }
 
-      if (!internal || (file.dir !== 1 && isHistFile(file.name))) {
+      if (onSd || (file.dir !== 1 && isHistFile(file.name))) {
         const deleteBtn = document.createElement('button');
         deleteBtn.type = 'button';
         deleteBtn.className = 'btn-sm danger';
         deleteBtn.textContent = 'Delete';
         deleteBtn.onclick = function () {
           if (!confirm('Delete "' + file.name + '"?')) return;
-          fetch('sdrm.html?file=' + encodeURIComponent(pdir + file.name), { method: 'POST', credentials: 'same-origin' })
+          fetch(fileUrl, { method: 'DELETE', credentials: 'same-origin' })
             .then(function (resp) {
-              if (resp.ok) row.remove();
+              if (resp.ok || resp.status === 404) row.remove();
+              else if (resp.status === 401) {
+                location.href = 'login.html?next=' + encodeURIComponent(location.pathname);
+              }
               else alert('Delete failed.');
             })
             .catch(function () { alert('Error sending request.'); });
@@ -251,20 +244,27 @@
       if (e.target.id === 'viewModal') e.target.classList.remove('show');
     };
 
-    document.getElementById('sd-heading').textContent = 'SD card: /' + (dir || '');
+    /* Folder as links: / sd / 2612 / */
+    let path = '/files/';
+    let crumbs = '<a href="/files/">/</a>';
+    dir.split('/').slice(0, -1).forEach(function (part) {
+      path += part + '/';
+      crumbs += ' <a href="' + escapeHtml(path) + '">' + escapeHtml(decodeURIComponent(part)) + '</a> /';
+    });
+    document.getElementById('folder').innerHTML = crumbs;
 
     fetch('/meta.json', { credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (meta) {
         var id = meta.versionId || '';
-        document.getElementById('sd-foot').textContent = id ? ('rdzTTGOsonde ' + id) : 'rdzTTGOsonde';
+        document.getElementById('version').textContent = id ? ('rdzTTGOsonde ' + id) : 'rdzTTGOsonde';
       })
       .catch(function () {});
 
     const body = document.getElementById('fileBody');
-    const url = '/files.json' + (dir ? '?dir=' + encodeURIComponent(dir) : '');
-    fetch(url)
+    fetch('/file/' + dir)
       .then(function (r) {
+        if (r.status === 404) throw new Error(dir === 'sd/' ? 'No SD card' : 'Folder not found');
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       })
@@ -273,8 +273,7 @@
         if (dir) {
           const up = document.createElement('tr');
           up.innerHTML =
-            '<td colspan="4"><a href="sdfiles.html' +
-            (parentDir(dir) ? '?dir=' + encodeURIComponent(parentDir(dir)) : '') +
+            '<td colspan="4"><a href="/files/' + escapeHtml(dir.replace(/[^/]+\/$/, '')) +
             '">.. parent directory</a></td>';
           body.appendChild(up);
         }

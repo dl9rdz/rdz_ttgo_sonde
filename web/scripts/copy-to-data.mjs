@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { transformWithEsbuild } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(__dirname, '..');
@@ -25,18 +26,6 @@ function shortHash(filePath) {
   return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 8);
 }
 
-function copyFromDist(name) {
-  const src = path.join(dist, name);
-  if (!fs.existsSync(src)) {
-    console.error('missing', src);
-    process.exit(1);
-  }
-  fs.copyFileSync(src, path.join(data, name));
-  console.log('copied', name);
-}
-
-copyFromDist('index.html');
-
 const jsSrc = path.join(dist, 'app.js');
 const cssSrc = path.join(dist, 'app.css');
 if (!fs.existsSync(jsSrc) || !fs.existsSync(cssSrc)) {
@@ -53,34 +42,53 @@ const cssRef = `app.${cssHash}.css`;
 console.log('copied app.js / app.css');
 console.log('cache-bust refs', jsRef, cssRef);
 
-function rewriteAppRefs(html) {
+/** Minified code of a classic script or stylesheet. Top-level names stay, pages use them. */
+async function minify(code, name) {
+  const out = await transformWithEsbuild(code, name, { minify: true, target: 'es2018', sourcemap: false });
+  return out.code.trim();
+}
+
+/** livemap.js: copied minified, referenced as livemap.<hash>.js. */
+const livemapJs = path.join(data, 'livemap.js');
+fs.writeFileSync(livemapJs, await minify(fs.readFileSync(path.join(webRoot, 'src/livemap.js'), 'utf8'), 'livemap.js'));
+const livemapRef = `livemap.${shortHash(livemapJs)}.js`;
+console.log('copied livemap.js →', livemapRef);
+
+/** Hashed names for cache busting. Only the exact 'livemap.js' is replaced, see livemap.html. */
+function rewriteRefs(html) {
   return html
     .replace(/(\.?\/)?app(?:\.[a-zA-Z0-9_-]+)?\.js/g, `./${jsRef}`)
-    .replace(/(\.?\/)?app(?:\.[a-zA-Z0-9_-]+)?\.css/g, `./${cssRef}`);
+    .replace(/(\.?\/)?app(?:\.[a-zA-Z0-9_-]+)?\.css/g, `./${cssRef}`)
+    .replace(/(["'])livemap\.js\1/g, `$1${livemapRef}$1`);
 }
 
-/** index.html from Vite references ./app.js|css — rewrite to hashed URLs. */
-{
-  const p = path.join(data, 'index.html');
-  const next = rewriteAppRefs(fs.readFileSync(p, 'utf8'));
-  fs.writeFileSync(p, next);
-  console.log('patched index.html →', jsRef, cssRef);
+/** Drops comments and indentation, minifies inline <script> and <style>. */
+async function minifyHtml(html) {
+  const parts = html.replace(/<!--[\s\S]*?-->/g, '').split(/(<(?:script|style)>[\s\S]*?<\/(?:script|style)>)/);
+  for (let i = 0; i < parts.length; i++) {
+    const m = /^<(script|style)>([\s\S]*)<\/\1>$/.exec(parts[i]);
+    parts[i] = m
+      ? `<${m[1]}>${await minify(m[2], m[1] === 'script' ? 'inline.js' : 'inline.css')}</${m[1]}>`
+      : parts[i].replace(/\s*\n\s*/g, '\n');
+  }
+  return parts.join('').trim() + '\n';
 }
 
-/** Standalone pages live in web/; copy to LittleFS with hashed CSS (and JS if any). */
-function copyStandalone(file) {
-  const src = path.join(webRoot, file);
+/** index.html comes from Vite, the standalone pages from web/. */
+async function copyPage(src) {
+  const file = path.basename(src);
   if (!fs.existsSync(src)) {
     console.error('missing', src);
     process.exit(1);
   }
-  const html = rewriteAppRefs(fs.readFileSync(src, 'utf8'));
+  const html = await minifyHtml(rewriteRefs(fs.readFileSync(src, 'utf8')));
   fs.writeFileSync(path.join(data, file), html);
-  console.log('copied', file, '→', cssRef);
+  console.log('copied', file);
 }
 
-copyStandalone('upd.html');
-copyStandalone('login.html');
-copyStandalone('sdfiles.html');
+await copyPage(path.join(dist, 'index.html'));
+for (const file of ['upd.html', 'login.html', 'files.html', 'edit.html', 'livemap.html']) {
+  await copyPage(path.join(webRoot, file));
+}
 
 console.log('RX_FSK/data updated');

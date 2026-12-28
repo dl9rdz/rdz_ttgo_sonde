@@ -1,5 +1,7 @@
-import { getJson } from '../api.js';
+import { getJson, startPolling } from '../api.js';
 import { applyTheme } from '../theme.js';
+
+const POLL_MS = 5000;
 
 export function mountHome(root, ctx) {
   const theme = localStorage.getItem('rdz-theme') || 'auto';
@@ -8,7 +10,7 @@ export function mountHome(root, ctx) {
     <div class="card">
       <div class="home-hero">
         <div class="home-hero-main">
-          <h1 id="home-title">rdzTTGOSonde</h1>
+          <h1 id="home-title">rdzTTGOsonde</h1>
           <p>Copyright © 2019–2026 by Hansi Reiser, DL9RDZ and contributors</p>
           <p class="muted">Free software under the
             <a href="https://www.gnu.org/licenses/gpl-2.0.txt" target="_blank" rel="noopener">GNU GPL v2</a>.
@@ -26,10 +28,10 @@ export function mountHome(root, ctx) {
       </div>
     </div>
     <div class="card">
-      <div class="card-title status-heading">
+      <h1 class="status-heading">
         Status
         <button type="button" id="home-refresh" class="linkish">[refresh]</button>
-      </div>
+      </h1>
       <div class="table-wrap">
         <table class="status-table" id="status-table">
           <thead>
@@ -42,7 +44,7 @@ export function mountHome(root, ctx) {
       </div>
     </div>
     <div class="card">
-      <div class="card-title">External sites</div>
+      <h1>External sites</h1>
       <div class="link-buttons">
         <a class="button" target="_blank" rel="noopener" href="https://www.wettersonde.net">wettersonde.net</a>
         <a class="button" target="_blank" rel="noopener" href="https://www.radiosondy.info">radiosondy.info</a>
@@ -62,20 +64,14 @@ export function mountHome(root, ctx) {
 
   function paintMeta(meta) {
     if (!meta) return;
-    title.textContent = `${meta.versionName || 'rdzTTGOSonde'} ${meta.versionId || ''}`.trim();
+    title.textContent = `${meta.versionName || 'rdzTTGOsonde'} ${meta.versionId || ''}`.trim();
   }
 
   paintMeta(ctx.meta);
 
-  let abort = null;
-  let timer = null;
-  let stopped = false;
-
-  async function refresh() {
-    if (abort) abort.abort();
-    abort = new AbortController();
+  async function refresh(signal) {
     try {
-      const data = await getJson('/status.json', { signal: abort.signal });
+      const data = await getJson('/status.json', { signal });
       if (data.meta) {
         ctx.onMeta(data.meta);
         paintMeta(data.meta);
@@ -95,26 +91,15 @@ export function mountHome(root, ctx) {
         body.innerHTML = '<tr><td colspan="2" class="muted">No status</td></tr>';
       }
     } catch (e) {
-      if (e.name === 'AbortError' || e.message === 'auth') return;
+      if (e.name === 'AbortError' || e.message === 'auth') return POLL_MS;
       body.innerHTML = `<tr><td colspan="2" class="err">${escapeHtml(e.message)}</td></tr>`;
     }
+    return POLL_MS;
   }
 
-  function tick() {
-    if (stopped) return;
-    refresh().finally(() => {
-      if (!stopped) timer = setTimeout(tick, 5000);
-    });
-  }
-
-  root.querySelector('#home-refresh').onclick = () => refresh();
-  tick();
-
-  return () => {
-    stopped = true;
-    if (timer) clearTimeout(timer);
-    if (abort) abort.abort();
-  };
+  const polling = startPolling(refresh);
+  root.querySelector('#home-refresh').onclick = () => polling.now();
+  return () => polling.stop();
 }
 
 function escapeHtml(s) {

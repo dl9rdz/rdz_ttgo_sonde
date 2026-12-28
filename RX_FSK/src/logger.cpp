@@ -246,7 +246,7 @@ void Logger::handleImprov() {
 			sendImprovResult(0x02, i);
 		    }
 		}
-		if(cmd[7]==0x03 && cmd[9]==0x04) { // wifi scan
+		if(cmd[7]==0x03 && cmd[9]==0x04) { // Wi-Fi scan
 		    netmgr.scan(improv_scan_cb, nullptr);
 		    const char *info[4]={NULL};
 		    sendImprovResult(0x04, info);

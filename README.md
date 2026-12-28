@@ -6,7 +6,7 @@ based on a TTGO LoRa ESP32 board.
 
 It supports OLED displays (SSD1306, SH1106) and TFT displays (ILI9225, ILI9341/9342).
 
-It also supports feeding data to external applications using WiFi (NOT bluetooth):
+It also supports feeding data to external applications using Wi-Fi (NOT bluetooth):
 - Android app by dl9rdz (see https://github.com/dl9rdz/rdzwx-go for apk download)
 - AXUDP (for aprsmap application by oe5dxl, among others)
 - KISS TNC (aprs format, mainly useful for APRSdroid app)
@@ -82,8 +82,8 @@ See https://github.com/dl9rdz/rdz_ttgo_sonde/wiki/Hardware-configuration for det
 ## Wireless configuration
 
 On startup, as well as after a LONG button press, the WiFI configuration will
-be started.  The board will scan available WiFi networks, if the scan results
-contains a WiFi network configured with ID and Password in networks.txt, it
+be started.  The board will scan available Wi-Fi networks, if the scan results
+contains a Wi-Fi network configured with ID and Password in networks.txt, it
 will connect to that network in station mode. If no known network is found, or
 the connection does not suceed after 5 seconds, it instead starts in access point
 mode. In both cases, the ESP32's IP address will be shown in tiny letters in the
