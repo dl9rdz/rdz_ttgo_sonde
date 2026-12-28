@@ -26,13 +26,13 @@ generate_website_index() {
     local vers=$(basename "$f" -full.bin)
     local ts=$(git log -1 --format="%ad" --date=format:"%b %d %H:%M:%S %Y" -- "main/$vers-full.bin" 2>/dev/null)
 
-    # Build changelog snippet from up to 3 lines:
+    # Build changelog snippet from up to 15 lines:
     # join with "; " unless the previous line already ends with punctuation.
     local cl=""
     local prev_raw=""
     local i=0
     if [ -f "main/${vers}-changelog.txt" ]; then
-      while IFS= read -r line && [ "$i" -lt 5 ]; do
+      while IFS= read -r line && [ "$i" -lt 15 ]; do
         i=$((i + 1))
         # HTML-escape each line
         local esc
@@ -107,7 +107,7 @@ generate_website_index() {
     prev_raw=""
     i=0
     if [ -f "dev2/${vers}-changelog.txt" ]; then
-      while IFS= read -r line && [ "$i" -lt 3 ]; do
+      while IFS= read -r line && [ "$i" -lt 15 ]; do
         i=$((i + 1))
         esc=$(printf '%s' "$line" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/\"/\&quot;/g')
         if [ -z "$cl" ]; then
@@ -240,13 +240,27 @@ update_json_file() {
         .builds[0].parts[0].path = $full_filename
     ' "$json_file" > "${json_file}.tmp" && mv "${json_file}.tmp" "$json_file"
 }
+# Changelog = existing text (same version published again) + all commits since the last publish.
+# Edited in $EDITOR (default vi) in a temp file; leaving the editor with an error (vi: ":cq") cancels.
+edit_changelog() {
+  local range tmp=$(mktemp)
+  if [ -f ${BRANCH}/last-commit.txt ]; then
+    range="$(cat ${BRANCH}/last-commit.txt)..HEAD"
+  else   # no commit saved yet: go by the date of the last publish
+    range="--since=$(git log -1 --format=%cI -- ${BRANCH}/update.ino.bin)"
+  fi
+  cat "$1" > "$tmp" 2>/dev/null
+  git -C "$MYPATH" log --no-merges --pretty=%s "$range" >> "$tmp"
+  ${EDITOR:-vi} "$tmp" || { echo "Cancelled, nothing published."; rm -f "$tmp"; exit 1; }
+  sed '/^[[:space:]]*$/d' "$tmp" > "$1"
+  rm -f "$tmp"
+}
 commit_website_files() {
   BRANCH=`git branch --show-current`
   VERSION=`cat RX_FSK/version.h | grep version_id | egrep -o '".*"' | sed 's/"//g' | sed 's/ /_/g'`
   FSMAJOR=`cat RX_FSK/version.h | grep FS_MAJOR | perl -e '$_=<>;print /=(.*);/?chr($1+64):""'`
   FSMINOR=`cat RX_FSK/version.h | grep FS_MINOR | perl -e '$_=<>;print /=(.*);/?$1:""'`
   VERSION=$VERSION-$FSMAJOR$FSMINOR
-  COMMIT_MESSAGE=`git log -1 --pretty=%B`
 
   MYPATH=$PWD
   echo "On branch $BRANCH"
@@ -261,12 +275,14 @@ commit_website_files() {
   mkdir -p devel
   mkdir -p main
   mkdir -p dev2
+  edit_changelog ${BRANCH}/${VERSION}-changelog.txt
   cp ${FULLIMG} ${BRANCH}/${VERSION}-full.bin
   git add ${BRANCH}/${VERSION}-full.bin
   cp ${UPDIMG} ${BRANCH}/update.ino.bin
   git add ${BRANCH}/update.ino.bin
-  echo "${COMMIT_MESSAGE}" >> ${BRANCH}/${VERSION}-changelog.txt
   git add ${BRANCH}/${VERSION}-changelog.txt
+  git -C "$MYPATH" rev-parse HEAD > ${BRANCH}/last-commit.txt
+  git add ${BRANCH}/last-commit.txt
   echo "<html><body><p>${VERSION}</p></body></html>" > ${BRANCH}/update-info.html
   git add ${BRANCH}/update-info.html
   ${MYPATH}/scripts/makefsupdate.py ${MYPATH}/RX_FSK/data/ > ${BRANCH}/update.fs.bin
