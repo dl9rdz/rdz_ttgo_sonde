@@ -173,7 +173,7 @@ export function mountDecoder(root, ctx) {
           stats.push(t.toISOString().replace('T', ' ').replace(/\.\d+Z$/, 'Z'));
         }
       }
-      if (d.rssi != null) stats.push('RSSI ' + d.rssi);
+      if (d.rssi != null) stats.push('RSSI ' + fmtNum(-d.rssi / 2, 1) + ' dBm');
       if (typeof d.afc === 'number' && !isNaN(d.afc) && d.afc !== 0) {
         const khz = d.afc / 1000;
         stats.push('AFC ' + (khz >= 0 ? '+' : '') + khz.toFixed(2) + ' kHz');
@@ -331,7 +331,7 @@ export function mountDecoder(root, ctx) {
       (end != null ? end.toFixed(3) : '?') +
       ' MHz' +
       (spec.peak != null ? '  |  peak ' + spec.peak.toFixed(3) + ' MHz' : '') +
-      (spec.peakRssi != null ? ' (' + spec.peakRssi + ')' : '');
+      (spec.peakRssi != null ? ' (' + fmtNum(spec.peakRssi / 2, 1) + ' dBm)' : '');
   }
 
   function applyFull(data) {
