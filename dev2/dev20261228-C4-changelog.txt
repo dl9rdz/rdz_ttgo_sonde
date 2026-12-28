@@ -1,0 +1,4 @@
+GUI cleanup
+map: do prediction of last known position after opening (remaining partial fix #608)
+decoder tab: always present RSSI in dBm (fix #611)
+PS15 type/subtype correctly identified (based on ID format) (fix #613)
