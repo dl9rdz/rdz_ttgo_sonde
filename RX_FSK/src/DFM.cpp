@@ -12,7 +12,7 @@
 #define MAXIDAGE 1800
 
 
-const char *dfmSubtypeLong[] = { "", "DFMxx", "DFM06", "DFM06P", "PS15",
+const char *dfmSubtypeLong[] = { "", "DFMxx", "DFM06", "DFM06P", "PS-15",
         "DFM09", "DFM09P", "DFM17", "DFM17P"};
 const char *dfmSubtypeShort[] = { "", "DFMx", "DFM6", "DF6P", "PS15",
         "DFM9", "DF9P", "DF17", "D17P"};
@@ -369,7 +369,7 @@ void DFM::finddfname(uint8_t *b)
 
 static float get_Temp() {
 	SondeData *si = &(sonde.si()->d);
-	if(!si->subtype) { // type not yet known, so don't try to decode
+	if(!si->subtype || si->subtype==DFM_PS15) { // type not yet known, or no PTU data (PS-15): don't try to decode
 		return NAN;
 	}
 	float f = dfmstate.meas[0],
@@ -420,7 +420,10 @@ void DFM::decodeCFG(uint8_t *cfg)
 		switch(dfmstate.ptu_chan) {
 		case 0x6: si->subtype = DFM_06; break;
 		case 0x7: case 0x8:
-			si->subtype = DFM_06P; dfmstate.sensP = 1; break;  // (TODO: OR PS15)
+			// PS-15 has a serial in two packets (like DFM09/17), DFM06P in a single packet
+			if(dfmstate.idcnt0 > 0) si->subtype = DFM_PS15;
+			else { si->subtype = DFM_06P; dfmstate.sensP = 1; }
+			break;
 		case 0xA: 
 			// Can be DFM_17 or DFM_09, decided based on polarity
 			if(dfmstate.invers) si->subtype = DFM_17;

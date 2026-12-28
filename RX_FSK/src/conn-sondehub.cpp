@@ -718,6 +718,10 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
     memset(rs_msg, 0, MSG_SIZE);
     w = rs_msg;
 
+    // SondeHub wants "PS-15" as type and subtype, all other DFMs have type "DFM"
+    const char *type = sondeTypeStrSH[realtype];
+    if ( TYPE_IS_DFM(s->type) && s->d.subtype == DFM_PS15 ) type = dfmSubtypeLong[DFM_PS15];
+
     sprintf(w,
             " {"
             "\"software_name\": \"%s\","
@@ -742,7 +746,7 @@ void ConnSondehub::sondehub_send_data(SondeInfo * s) {
             manufacturer_string[realtype], s->d.ser,
             ts.tm_year + 1900, ts.tm_mon + 1, ts.tm_mday, ts.tm_hour, ts.tm_min, ts.tm_sec, sonde_msec,
             (float)s->d.lat, (float)s->d.lon, (float)s->d.alt, (float)s->freq, (float)s->d.hs, (float)s->d.vs,
-            (float)s->d.dir, -((float)s->rssi / 2), s->d.vframe, sondeTypeStrSH[realtype]
+            (float)s->d.dir, -((float)s->rssi / 2), s->d.vframe, type
                 );
     w += strlen(w);
 
