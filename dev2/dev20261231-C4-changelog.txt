@@ -1,0 +1,1 @@
+button explanations dynamically based on screens*txt; and possibly enhance radio SPI handling with esp-idf code
