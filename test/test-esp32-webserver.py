@@ -349,6 +349,10 @@ def test_decoder_json(ctx: Ctx):
         return _fail(rtt, "entries not a list")
     if obj["state"] not in ("disabled", "spectrum", "scan", "decode"):
         return _fail(rtt, f"bad state {obj['state']!r}")
+    if obj["state"] in ("scan", "decode"):
+        keys = obj.get("keys")
+        if not isinstance(keys, list) or len(keys) != 8 or not all(isinstance(k, int) for k in keys):
+            return _fail(rtt, f"bad keys {keys!r}")
 
     since = obj["now"]
     st2, _, body2, rtt2 = ctx.get(f"/decoder.json?since={since}")

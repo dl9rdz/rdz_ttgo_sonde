@@ -1,16 +1,25 @@
 import { getJson, postJson, startPolling, toast, toLogin } from '../api.js';
+import { ACT, cmdFor, keyActions } from '../keys.js';
 
 const POLL_MS = 1000;
 const POLL_SLACK_MS = 80;
 const STALE_SEC = 5;
 
+/* Mode buttons: wanted actions, best first. The command is that of a key with such an action
+   on the active screen; 'cmd' if the key functions are unknown. */
+const MODES = {
+  rx: { cmd: 'rx', scan: [ACT.RECEIVER, ACT.NEXT_SCREEN, ACT.NEXT_FREQ], other: [ACT.NEXT_FREQ, ACT.PREV_FREQ] },
+  scan: { cmd: 'scan', scan: [ACT.SCANNER], other: [ACT.SCANNER] },
+  spec: { cmd: 'spec', scan: [ACT.SPECTRUM], other: [ACT.SPECTRUM] },
+};
+
 export function mountDecoder(root, ctx) {
   const readOnly = ctx.readOnly();
   root.innerHTML = `
     <div class="decoder-modes">
-      <button type="button" data-cmd="rx">Decoder / Next frequency</button>
-      <button type="button" data-cmd="scan">Scanner</button>
-      <button type="button" data-cmd="spec">Spectrum</button>
+      <button type="button" data-mode="rx">Decoder / Next frequency</button>
+      <button type="button" data-mode="scan">Scanner</button>
+      <button type="button" data-mode="spec">Spectrum</button>
     </div>
     <div id="decoder-status" class="decoder-status state-disabled">
       <span id="decoder-status-text">Connecting…</span>
@@ -19,15 +28,32 @@ export function mountDecoder(root, ctx) {
     <div id="decoder-list" class="decoder-list"></div>
   `;
 
-  root.querySelectorAll('.decoder-modes button').forEach((btn) => {
-    btn.disabled = readOnly;
-    btn.addEventListener('click', () => sendMode(btn));
-  });
+  const modeBtns = root.querySelectorAll('.decoder-modes button');
+  let keys = null; /* action codes of the keys, null: unknown */
+  let scanning = false;
+  let sending = false;
+
+  function modeCmd(btn) {
+    const mode = MODES[btn.dataset.mode];
+    return keys ? cmdFor(keys, scanning ? mode.scan : mode.other) : mode.cmd;
+  }
+
+  /* A mode that no key can reach from the active screen is disabled. */
+  function paintModes() {
+    modeBtns.forEach((btn) => {
+      btn.disabled = readOnly || sending || !modeCmd(btn);
+    });
+  }
+
+  modeBtns.forEach((btn) => btn.addEventListener('click', () => sendMode(btn)));
+  paintModes();
   if (readOnly) ctx.setLoginBar('Login to enable control');
 
   async function sendMode(btn) {
-    const cmd = btn.dataset.cmd;
-    btn.disabled = true;
+    const cmd = modeCmd(btn);
+    if (!cmd) return;
+    sending = true;
+    paintModes();
     try {
       await postJson('/control', { cmd });
       toast('Command sent');
@@ -38,7 +64,8 @@ export function mountDecoder(root, ctx) {
       }
       toast(e.message, 'err');
     } finally {
-      btn.disabled = false;
+      sending = false;
+      paintModes();
     }
   }
 
@@ -365,6 +392,9 @@ export function mountDecoder(root, ctx) {
     statusText.textContent = data.detail || data.state || '';
     statusEl.className = 'decoder-status state-' + (data.state || 'disabled');
     currentCh = data.ch;
+    keys = keyActions(data);
+    scanning = data.state === 'scan';
+    paintModes();
     renderSpectrum(data.spectrum);
     if (data.full || lastNow == null) applyFull(data);
     else applyDelta(data);

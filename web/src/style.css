@@ -601,6 +601,10 @@ button.linkish:hover { text-decoration: underline; }
   line-height: 1.15;
 }
 
+.ctl-none {
+  opacity: 0.55;
+}
+
 .decoder-modes {
   display: grid;
   grid-template-columns: 1.7fr 1fr 1fr;

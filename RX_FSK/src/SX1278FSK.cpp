@@ -44,6 +44,11 @@ void SX1278FSK::setup(SemaphoreHandle_t lock)
 		spi_device_interface_config_t devcfg = {};
 		devcfg.mode = 0;
 		devcfg.clock_speed_hz = 10000000;
+		// Time from the falling SCK edge until the SX1278's MISO bit is valid. The data sheet does not
+		// specify it, 50 ns is an estimate. With 0, the IDF driver assumes an immediate response and
+		// samples MISO half a clock (50 ns) earlier. That seems to be too early for the first data bit:
+		// bit 7 was sometimes wrong (e.g. RSSI 64 dB too high, FEI off by 2 MHz).
+		devcfg.input_delay_ns = 50;
 		devcfg.spics_io_num = sonde.config.sx1278_ss;
 		devcfg.cs_ena_posttrans = 2;	// SX1278 needs 100 ns NSS hold time
 		devcfg.queue_size = 1;

@@ -590,6 +590,21 @@ const char *createDecoderJson(bool use_since, uint32_t since) {
   json_append_escaped(ptr, typestr);
   strcat(ptr, "\"");
 
+  /* What the buttons do on the current screen (ACT_* codes, texts are in web/src/keys.js):
+   * key 1 short, double, mid, long, then the same for key 2. */
+  if (mainState == ST_DECODER) {
+    const uint8_t *act = disp.layout->actions;
+    strcat(ptr, ",\"keys\":[");
+    for (int i = EVT_KEY1SHORT; i <= EVT_KEY2LONG; i++) {
+      sprintf(ptr + strlen(ptr), "%s%d", i > EVT_KEY1SHORT ? "," : "", act[i]);
+    }
+    strcat(ptr, "]");
+  }
+  /* Key 2 mid also mutes the LED, on every screen */
+  if (sonde.config.b2mute > 0 && sonde.config.led_pout >= 0) {
+    strcat(ptr, ",\"mute\":true");
+  }
+
   strcat(ptr, ",\"entries\":[");
   bool first = true;
   int decoded = 0;

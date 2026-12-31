@@ -1,14 +1,18 @@
-import { postJson, toast, toLogin } from '../api.js';
+import { getJson, postJson, startPolling, toast, toLogin } from '../api.js';
+import { KEY_CMDS, actionText, keyActions } from '../keys.js';
 
-/** @type {Record<string, {main: string, sub?: string}>} */
+const POLL_MS = 1000;
+
+/* The functions of the buttons depend on the active screen, see paintKeys() */
+/** @type {Record<string, {main: string}>} */
 const LABELS = {
-  rx: { main: 'Short', sub: 'Receiver / next frequency' },
-  scan: { main: 'Double', sub: 'Scanner' },
-  spec: { main: 'Medium', sub: 'Spectrum' },
-  wifi: { main: 'Long', sub: 'Restart Wi-Fi' },
-  rx2: { main: 'Short', sub: 'Next screen' },
+  rx: { main: 'Short' },
+  scan: { main: 'Double' },
+  spec: { main: 'Medium' },
+  wifi: { main: 'Long' },
+  rx2: { main: 'Short' },
   scan2: { main: 'Double' },
-  spec2: { main: 'Medium', sub: 'Mute LED' },
+  spec2: { main: 'Medium' },
   wifi2: { main: 'Long' },
   rinex: { main: 'Update RS92 RINEX eph' },
   format: { main: 'Format SD card' },
@@ -35,6 +39,8 @@ export function mountControl(root, ctx) {
 
   const host = root.querySelector('#ctl-groups');
   const status = root.querySelector('#ctl-status');
+  /** @type {Record<string, HTMLElement>} second line of the key buttons */
+  const subs = {};
 
   GROUPS.forEach((g) => {
     const ids = g.ids.filter((id) => actions.has(id));
@@ -54,16 +60,43 @@ export function mountControl(root, ctx) {
       main.className = 'ctl-main';
       main.textContent = label.main;
       btn.appendChild(main);
-      if (label.sub) {
+      if (KEY_CMDS.includes(id)) {
         const sub = document.createElement('span');
         sub.className = 'ctl-sub';
-        sub.textContent = label.sub;
+        sub.textContent = '\u00a0'; /* keeps the height until the first reply */
         btn.appendChild(sub);
+        subs[id] = sub;
       }
       btn.onclick = () => run(id, btn);
       wrap.appendChild(btn);
     });
     host.appendChild(wrap);
+  });
+
+  /* Keys without a function stay clickable: any key press also switches the display on. */
+  function paintKeys(data) {
+    const keys = keyActions(data);
+    KEY_CMDS.forEach((id, i) => {
+      if (!subs[id]) return;
+      const texts = keys ? [actionText(keys[i])] : [];
+      if (id === 'spec2' && data.mute) texts.push('Mute LED');
+      const text = texts.filter(Boolean).join(' + ');
+      subs[id].textContent = text || (keys ? '–' : '\u00a0');
+      subs[id].parentNode.classList.toggle('ctl-none', !!keys && !text);
+    });
+  }
+
+  let lastNow = null;
+  const polling = startPolling(async (signal) => {
+    try {
+      /* "since": only the changed sondes, they are not used here */
+      const data = await getJson(lastNow == null ? '/decoder.json' : `/decoder.json?since=${lastNow}`, { signal });
+      lastNow = data.now;
+      paintKeys(data);
+    } catch (e) {
+      /* keep the last texts, try again */
+    }
+    return POLL_MS;
   });
 
   let stopped = false;
@@ -72,6 +105,7 @@ export function mountControl(root, ctx) {
   /* After Reboot: poll /update.json (no auth, tiny) until a new boot answers.
    * The firmware reports phase "reboot" until it restarts; a fresh boot reports "idle". */
   function waitForReboot() {
+    polling.stop();
     const start = Date.now();
     status.textContent = 'Rebooting…';
     status.className = 'muted';
@@ -141,6 +175,7 @@ export function mountControl(root, ctx) {
 
   return () => {
     stopped = true;
+    polling.stop();
     clearTimeout(pollTimer);
   };
 }
